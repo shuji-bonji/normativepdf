@@ -149,6 +149,8 @@ export {
   isWhitespace,
 } from './syntax/byte-classes.js';
 export { ByteCursor } from './syntax/byte-cursor.js';
+export type { ByteInput, ByteSource } from './syntax/byte-source.js';
+export { DEFAULT_BLOCK_SIZE, isByteSource } from './syntax/byte-source.js';
 export type { Token } from './syntax/lexer.js';
 export { isTokenBoundary, LexError, nextToken } from './syntax/lexer.js';
 export type { IndirectObject, ParseObjectOptions } from './syntax/object-parser.js';

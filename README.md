@@ -34,6 +34,7 @@ the result that clause violations can be *identified* but not *fixed*
 | `qpdf --check`, source vs rewrite | **2881/2881 introduce no complaint the source did not already have**, in all three forms |
 | Encryption, write side (`encryptPdf`) | **AES-256-CBC (AESV3) and AES-GCM (AESV4, ISO/TS 32003)** — an AESV3 document is decrypted whole by qpdf (independent); an AESV4 document is decrypted per object by node:crypto (independent AES-GCM), since no PDF tool in reach reads AES-GCM |
 | Text strings (§7.9.2) and dates (§7.9.4), against `pdf-lib` | **2,606/2,612 identical** across the corpus. All six differences are the UTF-8 byte order mark (R-7.9.2.2.1-4), which pdf-lib 1.x does not handle — the clause is right, so the difference is an improvement. Dates: **938/941 read alike**; two of the three neither reads are dates behind that same mark, which this library reads once the string has been decoded (938 → 940) |
+| Reading through a `ByteSource` (0.10.0) | **2907/2907 identical** to reading the whole file — every object, the cross-reference table, trailer and `chainStop` — at block sizes 7 and 65,536 (`scripts/source-corpus.mjs`) |
 | Incremental update on a signed specimen | **Both signatures stay VALID** (CAdES + document timestamp), whichever cross-reference form is appended |
 
 The corpus is pinned by commit ([`corpus.lock.json`](corpus.lock.json)) so that a
@@ -45,6 +46,15 @@ Implemented — reading: COS object model (10-type discriminated union), lexer, 
 parser, file-structure parser (classic xref, trailer, `Prev` chain, incremental
 updates), cross-reference streams, object streams, FlateDecode + PNG/TIFF predictors,
 catalog `/Version` upgrade (Table 29).
+
+`parsePdf` takes the whole file as a `Uint8Array`, or a `ByteSource` — an object with
+`length`, a synchronous `read(start, end)` and an optional `blockSize` — when you do
+not want to hold the file in memory. Objects are parsed when they are asked for, so on
+an intact file only the header, the end of the file, the cross-reference sections and
+the objects you fetch are read; the file is read from its end (ISO 32000-2 R-7.5.5-1).
+How the bytes are fetched (`fs`, HTTP, …) is up to the caller, and so is caching blocks.
+`PdfDocument.bytes` of a document opened from a source reads the whole file the first
+time it is used.
 
 Implemented — writing: object and file serializers, classic cross-reference tables,
 cross-reference streams (§7.5.8), object streams (§7.5.7), and incremental updates

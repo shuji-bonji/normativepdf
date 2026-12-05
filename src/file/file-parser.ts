@@ -38,6 +38,13 @@ import { buildDocumentDecryptor, type DecryptionOptions } from '../encrypt/encry
 import { EncryptionError } from '../encrypt/standard-handler.js';
 import { isWhitespace } from '../syntax/byte-classes.js';
 import { ByteCursor } from '../syntax/byte-cursor.js';
+import {
+  type ByteInput,
+  indexOfSequence,
+  inputLength,
+  isByteSource,
+  lastIndexOfSequence,
+} from '../syntax/byte-source.js';
 import { ParseError, parseIndirectObject, parseObject } from '../syntax/object-parser.js';
 import { TokenReader } from '../syntax/token-reader.js';
 import { loadObjectStream, objectFromStream, type ParsedObjectStream } from './object-stream.js';
@@ -188,7 +195,12 @@ const BOOTSTRAP_DOCS = new WeakSet<PdfDocument>();
  * conformance.
  */
 export class PdfDocument {
-  readonly bytes: Uint8Array;
+  /**
+   * What the document was opened from: the whole file, or a source to read it
+   * from (SPEC-NORMATIVEPDF-FILE-010). Objects are parsed from here.
+   */
+  readonly input: ByteInput;
+  #wholeFile: Uint8Array | undefined;
   /** Byte index of the PERCENT SIGN of %PDF- — the offset origin (§7.5.2). */
   readonly origin: number;
   /** Header version as written, e.g. "1.7" (§7.5.2) — before any catalog /Version upgrade. */
@@ -225,7 +237,7 @@ export class PdfDocument {
   readonly #decryptor: DocumentDecryptor | undefined;
 
   constructor(
-    bytes: Uint8Array,
+    bytes: ByteInput,
     origin: number,
     headerVersion: string,
     version: string,
@@ -234,7 +246,8 @@ export class PdfDocument {
     chainStop: XrefChainStop = { kind: 'complete' },
     decryptor?: DocumentDecryptor,
   ) {
-    this.bytes = bytes;
+    this.input = bytes;
+    this.#wholeFile = isByteSource(bytes) ? undefined : bytes;
     this.origin = origin;
     this.headerVersion = headerVersion;
     this.version = version;
@@ -243,6 +256,19 @@ export class PdfDocument {
     this.chainStop = chainStop;
     this.#decryptor = decryptor;
     this.encryption = decryptor?.info;
+  }
+
+  /**
+   * The whole file. For a document opened from a {@link ByteSource}, the first
+   * use reads the entire file through `read(0, length)` and keeps it
+   * (SPEC-NORMATIVEPDF-FILE-011) — appending an incremental update needs it.
+   */
+  get bytes(): Uint8Array {
+    if (this.#wholeFile === undefined) {
+      const source = this.input;
+      this.#wholeFile = isByteSource(source) ? source.read(0, source.length).slice() : source;
+    }
+    return this.#wholeFile;
   }
 
   /**
@@ -316,7 +342,7 @@ export class PdfDocument {
     }
     this.#inFlight.add(key);
     try {
-      const cur = new ByteCursor(this.bytes);
+      const cur = new ByteCursor(this.input);
       cur.seek(this.origin + entry.offset);
       const reader = new TokenReader(cur);
       const parsed = parseIndirectObject(reader, {
@@ -452,8 +478,8 @@ export class PdfDocument {
  * own Prev "is not meaningful in hybrid-reference files", Table 17).
  * Strict: an unreadable or cyclic chain is an error, not a shorter chain.
  */
-export async function readXrefChain(bytes: Uint8Array): Promise<XrefChain> {
-  const origin = indexOfSeq(bytes, HEADER, 0);
+export async function readXrefChain(bytes: ByteInput): Promise<XrefChain> {
+  const origin = indexOfSequence(bytes, HEADER, 0);
   if (origin < 0) {
     throw new ParseError('no %PDF- header found (§7.5.2)', 0);
   }
@@ -521,11 +547,11 @@ export async function readXrefChain(bytes: Uint8Array): Promise<XrefChain> {
  * unreadable — a policy this library deliberately does not own).
  */
 export async function readXrefSectionAt(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   offset: number,
   origin?: number,
 ): Promise<XrefSection> {
-  const at = origin ?? indexOfSeq(bytes, HEADER, 0);
+  const at = origin ?? indexOfSequence(bytes, HEADER, 0);
   if (at < 0) {
     throw new ParseError('no %PDF- header found (§7.5.2)', 0);
   }
@@ -536,7 +562,7 @@ export async function readXrefSectionAt(
 export type ParsePdfOptions = DecryptionOptions;
 
 /** Parse a complete PDF file (classic tables, cross-reference streams, hybrid files). */
-export async function parsePdf(bytes: Uint8Array, options?: ParsePdfOptions): Promise<PdfDocument> {
+export async function parsePdf(bytes: ByteInput, options?: ParsePdfOptions): Promise<PdfDocument> {
   const { origin, headerVersion: version, startxref, sections, stop } = await readXrefChain(bytes);
 
   const newest = sections[0];
@@ -678,7 +704,7 @@ function isLaterVersion(a: string, b: string): boolean {
  * §7.5.2 — "%PDF–1.n" or "%PDF–2.n" (n a single digit) followed by a
  * single EOL marker.
  */
-function readHeaderVersion(bytes: Uint8Array, origin: number): string {
+function readHeaderVersion(bytes: ByteInput, origin: number): string {
   const cur = new ByteCursor(bytes, origin + HEADER.length);
   const major = cur.next();
   const dot = cur.next();
@@ -699,10 +725,10 @@ function readHeaderVersion(bytes: Uint8Array, origin: number): string {
  * §7.5.5 — from the end of the file: %%EOF on the last line, preceded by
  * the byte offset and the keyword startxref, one per line.
  */
-function readStartxref(bytes: Uint8Array): number {
-  const sxPos = lastIndexOfSeq(bytes, STARTXREF);
+function readStartxref(bytes: ByteInput): number {
+  const sxPos = lastIndexOfSequence(bytes, STARTXREF);
   if (sxPos < 0) {
-    throw new ParseError('no startxref keyword found (§7.5.5)', bytes.length);
+    throw new ParseError('no startxref keyword found (§7.5.5)', inputLength(bytes));
   }
   const cur = new ByteCursor(bytes, sxPos + STARTXREF.length);
   if (!cur.tryConsumeEol()) {
@@ -734,7 +760,7 @@ function readStartxref(bytes: Uint8Array): number {
 
 /** Dispatch one cross-reference section: classic table (§7.5.4), stream (§7.5.8), or hybrid (§7.5.8.4). */
 async function parseSection(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   origin: number,
   offset: number,
 ): Promise<XrefSection> {
@@ -778,7 +804,7 @@ async function parseSection(
  * section"). The chain keeps following the TABLE trailer's Prev.
  */
 async function foldXrefStm(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   origin: number,
   table: XrefSection,
 ): Promise<XrefSection> {
@@ -817,7 +843,7 @@ const XREF_KEYWORD = [0x78, 0x72, 0x65, 0x66]; // xref
  * the entry format is fixed, so the token layer must not be involved.
  */
 function parseXrefSection(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   origin: number,
   offset: number,
   addressedAt: number,
@@ -991,28 +1017,4 @@ function readIntegerLine(cur: ByteCursor, what: string): number {
     throw new ParseError(`${what} shall be on a line of its own (§7.5.5)`, cur.pos);
   }
   return value;
-}
-
-function indexOfSeq(bytes: Uint8Array, seq: readonly number[], from: number): number {
-  outer: for (let i = from; i <= bytes.length - seq.length; i += 1) {
-    for (let j = 0; j < seq.length; j += 1) {
-      if (bytes[i + j] !== seq[j]) {
-        continue outer;
-      }
-    }
-    return i;
-  }
-  return -1;
-}
-
-function lastIndexOfSeq(bytes: Uint8Array, seq: readonly number[]): number {
-  outer: for (let i = bytes.length - seq.length; i >= 0; i -= 1) {
-    for (let j = 0; j < seq.length; j += 1) {
-      if (bytes[i + j] !== seq[j]) {
-        continue outer;
-      }
-    }
-    return i;
-  }
-  return -1;
 }

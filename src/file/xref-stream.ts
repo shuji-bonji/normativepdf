@@ -19,6 +19,7 @@ import type { CosDict } from '../cos/types.js';
 import { dictGet } from '../cos/types.js';
 import { decodeStream } from '../filter/decode.js';
 import { ByteCursor } from '../syntax/byte-cursor.js';
+import type { ByteInput } from '../syntax/byte-source.js';
 import { ParseError, parseIndirectObject } from '../syntax/object-parser.js';
 import { TokenReader } from '../syntax/token-reader.js';
 import type { XrefEntry, XrefSection } from './file-parser.js';
@@ -30,7 +31,7 @@ import type { XrefEntry, XrefSection } from './file-parser.js';
  * when the caller has skipped leading white-space).
  */
 export async function parseXrefStreamSection(
-  bytes: Uint8Array,
+  bytes: ByteInput,
   origin: number,
   offset: number,
   addressedAt: number,

@@ -3,6 +3,41 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.10.0] — 2026-12-05
+
+### Added
+
+- **`parsePdf` reads through a `ByteSource`** (`SPEC-NORMATIVEPDF-SYNTAX-004`,
+  `SPEC-NORMATIVEPDF-FILE-010`, `SPEC-NORMATIVEPDF-FILE-011`, OpenSpec change `byte-source`).
+  `parsePdf`, `readXrefChain`, `readXrefSectionAt`, `PdfDocument` and `ByteCursor` accept, in
+  addition to the whole file as a `Uint8Array`, a source with `length`, a synchronous
+  `read(start, end)` and an optional `blockSize`. Objects were already parsed only when asked
+  for, so on an intact file only the header, the end of the file, the cross-reference sections
+  and the fetched objects are read; the caller no longer has to hold the whole file in memory
+  first (pdf-reader-mcp#59). `ByteCursor` keeps one block of the source at a time; `%PDF-` and
+  `startxref` are searched block by block with an overlap so a match across a boundary is not
+  missed. The library still does not know how bytes are fetched, and does not cache blocks —
+  the source does. Reading is synchronous because object parsing is.
+- `ByteSource`, `ByteInput`, `DEFAULT_BLOCK_SIZE` and `isByteSource` are exported.
+- `PdfDocument.input` holds what the document was opened from.
+- `scripts/source-corpus.mjs` opens every corpus specimen from the `Uint8Array` and from a source
+  and compares the version, origin, merged cross-reference table, trailer, `chainStop` and every
+  listed object. Across veraPDF-corpus: **2907/2907 identical** at block sizes 7 and 65,536;
+  pdf20examples and `_wout` also at block size 1. With the last 4 KiB of what the source serves
+  zeroed, 2906/2907 differ — the instrument can see a difference.
+
+### Changed
+
+- `PdfDocument.bytes` is a getter. For a document opened from a `Uint8Array` it returns that array,
+  as before. For a document opened from a source it reads the whole file on first use
+  (`read(0, length)`) and keeps it; appending an incremental update needs the whole file.
+
+### Unchanged
+
+- Everything a `Uint8Array` caller sees: the corpus gates stay at 7/7 (pdf20examples) and
+  2886/2907 (veraPDF-corpus), the round trip at 7/7, and parsing the whole veraPDF-corpus takes
+  the same time within run-to-run noise (1.95–1.97 s before, 1.61–1.98 s after, three runs each).
+
 ## [0.9.1] — 2026-11-03
 
 ### Fixed

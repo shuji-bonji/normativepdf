@@ -10,6 +10,7 @@
  */
 
 import { EOF, isNewline, isWhitespace } from './byte-classes.js';
+import { type ByteInput, type ByteSource, blockSizeOf, isByteSource } from './byte-source.js';
 
 /**
  * Position-tracked cursor over the file's raw bytes — the layer the lexer
@@ -17,12 +18,48 @@ import { EOF, isNewline, isWhitespace } from './byte-classes.js';
  * reading stay in step (§7.2).
  */
 export class ByteCursor {
-  readonly #bytes: Uint8Array;
+  /**
+   * The bytes currently held: the whole input for a `Uint8Array`, or one
+   * block for a {@link ByteSource} (SPEC-NORMATIVEPDF-SYNTAX-004).
+   */
+  #window: Uint8Array;
+  /** Offset of `#window[0]` in the input. */
+  #windowStart: number;
+  readonly #length: number;
+  readonly #source: ByteSource | undefined;
+  readonly #blockSize: number;
   #pos: number;
 
-  constructor(bytes: Uint8Array, pos = 0) {
-    this.#bytes = bytes;
+  constructor(input: ByteInput, pos = 0) {
+    if (isByteSource(input)) {
+      this.#source = input;
+      this.#blockSize = blockSizeOf(input);
+      this.#window = new Uint8Array(0);
+      this.#windowStart = 0;
+    } else {
+      this.#source = undefined;
+      this.#blockSize = input.length;
+      this.#window = input;
+      this.#windowStart = 0;
+    }
+    this.#length = input.length;
     this.#pos = pos;
+  }
+
+  /** Byte at absolute index `i`, loading the block that holds it if needed. */
+  #byteAt(i: number): number {
+    const rel = i - this.#windowStart;
+    const b = this.#window[rel];
+    if (b !== undefined) {
+      return b;
+    }
+    if (this.#source === undefined || i < 0 || i >= this.#length) {
+      return EOF;
+    }
+    const start = i - (i % this.#blockSize);
+    this.#window = this.#source.read(start, Math.min(this.#length, start + this.#blockSize));
+    this.#windowStart = start;
+    return this.#window[i - start] ?? EOF;
   }
 
   /** Current byte offset from the start of the buffer. */
@@ -32,17 +69,18 @@ export class ByteCursor {
 
   /** Total length of the underlying buffer. */
   get length(): number {
-    return this.#bytes.length;
+    return this.#length;
   }
 
   get atEnd(): boolean {
-    return this.#pos >= this.#bytes.length;
+    return this.#pos >= this.#length;
   }
 
   /** Byte at current position + offset, or {@link EOF}. Does not advance. */
   peek(offset = 0): number {
-    const b = this.#bytes[this.#pos + offset];
-    return b === undefined ? EOF : b;
+    // Fast path: inside the window (always, for a Uint8Array).
+    const b = this.#window[this.#pos + offset - this.#windowStart];
+    return b !== undefined ? b : this.#byteAt(this.#pos + offset);
   }
 
   /** Byte at current position; advances by one. Returns {@link EOF} at end. */
@@ -56,7 +94,7 @@ export class ByteCursor {
 
   /** Advance by n bytes (clamped to the buffer end). */
   advance(n = 1): void {
-    this.#pos = Math.min(this.#pos + n, this.#bytes.length);
+    this.#pos = Math.min(this.#pos + n, this.#length);
   }
 
   /** True and advances if the current byte equals `byte`; false otherwise. */
@@ -118,7 +156,23 @@ export class ByteCursor {
 
   /** Copy of `n` bytes starting at `start` (clamped). Never throws. */
   slice(start: number, end: number): Uint8Array {
-    return this.#bytes.slice(start, end);
+    if (this.#source === undefined) {
+      return this.#window.slice(start, end);
+    }
+    // Uint8Array.prototype.slice semantics: negative indices count from the end.
+    const clamp = (n: number) =>
+      n < 0 ? Math.max(this.#length + n, 0) : Math.min(n, this.#length);
+    const s = clamp(start);
+    const e = clamp(end);
+    if (e <= s) {
+      return new Uint8Array(0);
+    }
+    const ws = this.#windowStart;
+    if (s >= ws && e <= ws + this.#window.length) {
+      return this.#window.slice(s - ws, e - ws);
+    }
+    // A copy: the source may hand out its own storage.
+    return this.#source.read(s, e).slice();
   }
 
   /** True if the bytes at the current position equal `expected` (no advance). */
@@ -133,6 +187,6 @@ export class ByteCursor {
 
   /** Reposition the cursor (used by xref-driven random access and recovery). */
   seek(pos: number): void {
-    this.#pos = Math.max(0, Math.min(pos, this.#bytes.length));
+    this.#pos = Math.max(0, Math.min(pos, this.#length));
   }
 }
