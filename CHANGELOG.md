@@ -3,6 +3,22 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.10.1] — 2026-12-06
+
+### Fixed
+
+- **`PdfDocumentEditor.allocate()` and `appendUpdateTo(…, { xref: 'stream' })` no longer throw
+  on documents with large cross-reference tables** (`SPEC-NORMATIVEPDF-DOC-001`,
+  `SPEC-NORMATIVEPDF-SERIALIZE-001`, OpenSpec change `allocate-large-xref`, #8).
+  - Symptom: `RangeError: Maximum call stack size exceeded`. The S1000D Issue 4.2 specification
+    (46.8 MB, 290,178 cross-reference entries) could not receive a single new object, so
+    pdf-writer-mcp's `add_annotation` failed on it.
+  - Cause: the highest object number was computed as `Math.max(...xref.keys())`. Spread
+    arguments are placed on the call stack, which runs out at a few hundred thousand entries.
+    Both places now compare the numbers in a loop. The returned numbers are unchanged.
+  - Why it was not caught: no test or corpus specimen had more than a few thousand objects.
+    `tests/large-xref.test.ts` now writes 300,000 objects and reopens them.
+
 ## [0.10.0] — 2026-12-05
 
 ### Added

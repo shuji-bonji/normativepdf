@@ -324,7 +324,11 @@ export class PdfDocumentEditor {
   #floor(): number {
     const size = dictGet(this.base.trailer, 'Size');
     const declared = size?.kind === 'integer' ? size.value : 1;
-    return Math.max(1, declared, ...this.base.xref.keys());
+    // 🔴 `Math.max(...keys)` にしない。引数は呼び出しのスタックに積まれるので、項目が
+    // 十数万の文書（S1000D Issue 4.2 の 290,178）で RangeError になる（#8）
+    let floor = Math.max(1, declared);
+    for (const number of this.base.xref.keys()) if (number > floor) floor = number;
+    return floor;
   }
 
   /**

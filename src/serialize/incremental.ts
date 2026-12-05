@@ -389,12 +389,11 @@ export function appendUpdateTo(
   // The stream's own object number has to clear everything the file already
   // uses, including numbers that are only referenced (see file-writer's
   // highestReferencedNumber for what happens when it does not).
-  const highest = Math.max(
-    0,
-    ...doc.xref.keys(),
-    ...objects.map((o) => o.objectNumber),
-    ...(deleted ?? []).map((o) => o.objectNumber),
-  );
+  // 🔴 引数に展開しない（`Math.max(...doc.xref.keys())` は項目が十数万で RangeError。#8）
+  let highest = 0;
+  for (const number of doc.xref.keys()) if (number > highest) highest = number;
+  for (const o of objects) if (o.objectNumber > highest) highest = o.objectNumber;
+  for (const o of deleted ?? []) if (o.objectNumber > highest) highest = o.objectNumber;
   return appendUpdate({
     original: doc.bytes,
     previousXrefOffset: startxref,
