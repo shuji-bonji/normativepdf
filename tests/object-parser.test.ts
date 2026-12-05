@@ -119,7 +119,7 @@ describe('indirect references (§7.3.10)', () => {
 });
 
 describe('indirect object definitions (§7.3.10)', () => {
-  it('parses EXAMPLE 1 verbatim: 12 0 obj (Brillig) endobj', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-001 parses EXAMPLE 1 verbatim: 12 0 obj (Brillig) endobj', () => {
     const r = indirect('12 0 obj\n(Brillig)\nendobj');
     expect(r.objectNumber).toBe(12);
     expect(r.generationNumber).toBe(0);
@@ -128,47 +128,47 @@ describe('indirect object definitions (§7.3.10)', () => {
     expect(Array.from(r.object.bytes)).toEqual(text('Brillig'));
   });
 
-  it('allows an object consisting solely of a reference (§7.3.10 NOTE, 2020)', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-001 allows an object consisting solely of a reference (§7.3.10 NOTE, 2020)', () => {
     const r = indirect('1 0 obj 2 0 R endobj');
     expect(r.object).toEqual({ kind: 'ref', objectNumber: 2, generationNumber: 0 });
   });
 
-  it('rejects a missing endobj', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-001 rejects a missing endobj', () => {
     expect(() => indirect('12 0 obj 5 ')).toThrow(ParseError);
   });
 
-  it('rejects object number 0 in a definition', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-001 rejects object number 0 in a definition', () => {
     expect(() => indirect('0 0 obj null endobj')).toThrow(/§7\.3\.10/);
   });
 });
 
 describe('streams (§7.3.8)', () => {
-  it('reads a stream body with LF after the keyword, exactly Length bytes, undecoded', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-002 reads a stream body with LF after the keyword, exactly Length bytes, undecoded', () => {
     const r = indirect('1 0 obj << /Length 5 >> stream\nHello\nendstream endobj');
     expect(r.object.kind).toBe('stream');
     if (r.object.kind !== 'stream') return;
     expect(Array.from(r.object.raw)).toEqual(text('Hello'));
   });
 
-  it('accepts CRLF after the keyword stream (R-7.3.8.1-6)', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-002 accepts CRLF after the keyword stream (R-7.3.8.1-6)', () => {
     const r = indirect('1 0 obj << /Length 2 >> stream\r\nAB\nendstream endobj');
     expect(r.object.kind).toBe('stream');
   });
 
-  it('rejects CR alone after the keyword stream (R-7.3.8.1-6)', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-002 rejects CR alone after the keyword stream (R-7.3.8.1-6)', () => {
     expect(() => indirect('1 0 obj << /Length 2 >> stream\rAB\nendstream endobj')).toThrow(
       /R-7\.3\.8\.1-6/,
     );
   });
 
-  it('does not count the optional EOL before endstream as data (R-7.3.8.2-4/5)', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-002 does not count the optional EOL before endstream as data (R-7.3.8.2-4/5)', () => {
     const r = indirect('1 0 obj << /Length 2 >> stream\nAB\nendstream endobj');
     expect(r.object.kind).toBe('stream');
     if (r.object.kind !== 'stream') return;
     expect(Array.from(r.object.raw)).toEqual(text('AB'));
   });
 
-  it('binary bytes in the body are preserved as-is (stream data is raw)', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-002 binary bytes in the body are preserved as-is (stream data is raw)', () => {
     // Length 4 covers bytes: 00 28 29 5C — delimiters/escapes are NOT lexical inside stream data
     const input = new Uint8Array([
       ...text('1 0 obj << /Length 4 >> stream\n'),
@@ -184,11 +184,11 @@ describe('streams (§7.3.8)', () => {
     expect(Array.from(r.object.raw)).toEqual([0x00, 0x28, 0x29, 0x5c]);
   });
 
-  it('requires a Length entry (R-7.3.8.2-1)', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-003 requires a Length entry (R-7.3.8.2-1)', () => {
     expect(() => indirect('1 0 obj << >> stream\nAB\nendstream endobj')).toThrow(/R-7\.3\.8\.2-1/);
   });
 
-  it('resolves an indirect Length via the resolver (§7.3.10 EXAMPLE 3)', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-003 resolves an indirect Length via the resolver (§7.3.10 EXAMPLE 3)', () => {
     const r = indirect('7 0 obj << /Length 8 0 R >> stream\nHello\nendstream endobj', {
       resolveStreamLength: (ref) => (ref.objectNumber === 8 ? 5 : undefined),
     });
@@ -197,23 +197,23 @@ describe('streams (§7.3.8)', () => {
     expect(Array.from(r.object.raw)).toEqual(text('Hello'));
   });
 
-  it('rejects an indirect Length without a resolver instead of guessing', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-003 rejects an indirect Length without a resolver instead of guessing', () => {
     expect(() => indirect('7 0 obj << /Length 8 0 R >> stream\nHello\nendstream endobj')).toThrow(
       ParseError,
     );
   });
 
-  it('rejects a Length running past the end of input', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-003 rejects a Length running past the end of input', () => {
     expect(() => indirect('1 0 obj << /Length 999 >> stream\nAB\nendstream endobj')).toThrow(
       /R-7\.3\.8\.2-1/,
     );
   });
 
-  it('rejects stream after a non-dictionary value (R-7.3.8.1-4)', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-002 rejects stream after a non-dictionary value (R-7.3.8.1-4)', () => {
     expect(() => indirect('1 0 obj 5 stream\nAB\nendstream endobj')).toThrow(/R-7\.3\.8\.1-4/);
   });
 
-  it('rejects a mismatched endstream keyword', () => {
+  it('SPEC-NORMATIVEPDF-SYNTAX-002 rejects a mismatched endstream keyword', () => {
     expect(() => indirect('1 0 obj << /Length 2 >> stream\nABCD\nendstream endobj')).toThrow(
       ParseError,
     );
