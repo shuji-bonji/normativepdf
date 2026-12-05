@@ -18,4 +18,4 @@
 - [x] 3.2 `corpus:parse`・`corpus:survey`・`roundtrip-corpus.mjs` の基準線が変わらない
 - [x] 3.3 CI の一覧（check:engines・typecheck・test・check・`openspec validate --all`・`spec-ids check`）が終了コード 0
 - [x] 3.4 CHANGELOG（0.10.1 案。`package.json` の版は上げない）
-- [ ] 3.5 archive の後、`openspec/specs/doc/spec.md`・`openspec/specs/serialize/spec.md` に front matter と Purpose を書く（人）
+- [x] 3.5 archive の後、`openspec/specs/doc/spec.md`・`openspec/specs/serialize/spec.md` に front matter と Purpose を書く（人）
