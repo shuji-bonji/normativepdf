@@ -159,7 +159,7 @@ async function buildWithObjStm(extraTrailer = ''): Promise<PdfDocument> {
 }
 
 describe('cross-reference streams (§7.5.8)', () => {
-  it('reads an uncompressed xref stream; the stream dictionary is the trailer (§7.5.8.1)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-008 reads an uncompressed xref stream; the stream dictionary is the trailer (§7.5.8.1)', async () => {
     const doc = await buildPlain();
     expect(doc.version).toBe('2.0');
     expect(dictGet(doc.trailer, 'Type')).toEqual({ kind: 'name', value: 'XRef' });
@@ -171,7 +171,7 @@ describe('cross-reference streams (§7.5.8)', () => {
     expect(new TextDecoder().decode(s.bytes)).toBe('Brillig');
   });
 
-  it('reads a Flate + Predictor-12 xref stream and resolves compressed objects (§7.5.7)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-008 reads a Flate + Predictor-12 xref stream and resolves compressed objects (§7.5.7)', async () => {
     const doc = await buildWithObjStm();
     const s = await doc.getObject(2, 0);
     expect(s.kind).toBe('string');
@@ -180,18 +180,18 @@ describe('cross-reference streams (§7.5.8)', () => {
     expect(await doc.getObject(3, 0)).toEqual({ kind: 'integer', value: 7 });
   });
 
-  it('reads a compressed object with a non-zero generation request as null (§7.5.7: implicitly 0)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-008 reads a compressed object with a non-zero generation request as null (§7.5.7: implicitly 0)', async () => {
     const doc = await buildWithObjStm();
     expect(await doc.getObject(2, 1)).toEqual({ kind: 'null' });
   });
 
-  it('reads an unknown entry type as null (§7.5.8.3 forward compatibility)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-008 reads an unknown entry type as null (§7.5.8.3 forward compatibility)', async () => {
     const doc = await buildWithObjStm();
     expect(await doc.getObject(6, 0)).toEqual({ kind: 'null' });
     expect(doc.xref.get(6)).toEqual({ type: 'unknown', rawType: 9 });
   });
 
-  it('accepts /W [1 2 0]: a width-0 generation field defaults to 0, and the table-only 65535 rule for object 0 does not apply to streams (§7.5.8.2 Table 17, §7.5.8.3 Table 18)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-008 accepts /W [1 2 0]: a width-0 generation field defaults to 0, and the table-only 65535 rule for object 0 does not apply to streams (§7.5.8.2 Table 17, §7.5.8.3 Table 18)', async () => {
     // veraPDF-corpus writes /W [1 2 0] in 493 of 2907 specimens; with the
     // generation field absent, the free head decodes as generation 0.
     const W0 = [1, 2, 0] as const;
@@ -221,7 +221,7 @@ describe('cross-reference streams (§7.5.8)', () => {
     expect((await doc.getCatalog()).kind).toBe('dict');
   });
 
-  it('names encryption instead of failing the filter: object streams in an encrypted file are ciphertext (§7.5.5 Table 15 Encrypt, §7.6)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-008 names encryption instead of failing the filter: object streams in an encrypted file are ciphertext (§7.5.5 Table 15 Encrypt, §7.6)', async () => {
     // Observed in veraPDF-corpus ("7.16-t01-fail-a.pdf"): before ADR-0008
     // the ciphertext reached FlateDecode and the error blamed the filter;
     // then a named "not supported yet" gate sat on the object-stream path.
@@ -233,7 +233,7 @@ describe('cross-reference streams (§7.5.8)', () => {
     );
   });
 
-  it('rejects a wrong W shape (Table 17)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-008 rejects a wrong W shape (Table 17)', async () => {
     const b = new Builder();
     b.add('%PDF-2.0\n');
     b.add('1 0 obj << /Type /Catalog >> endobj\n');
@@ -298,7 +298,7 @@ function buildHybrid(): {
 }
 
 describe('hybrid-reference files (§7.5.8.4)', () => {
-  it('resolves a hidden object via XRefStm: section → XRefStm → Prev search order', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-007 resolves a hidden object via XRefStm: section → XRefStm → Prev search order', async () => {
     const doc = await parsePdf(buildHybrid().bytes);
     // The XRefStm reveals object 3 as compressed; without it the object is
     // simply absent (the reduced main table never mentions it) and would
@@ -314,7 +314,7 @@ describe('hybrid-reference files (§7.5.8.4)', () => {
     expect(dictGet(structTreeRoot, 'Type')).toEqual({ kind: 'name', value: 'StructTreeRoot' });
   });
 
-  it('keeps the revisions apart in readXrefChain: hybrid section carries the folded entries and its stream object number', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-007 keeps the revisions apart in readXrefChain: hybrid section carries the folded entries and its stream object number', async () => {
     const { bytes, mainOff, updateOff } = buildHybrid();
     const chain = await readXrefChain(bytes);
     expect(chain.headerVersion).toBe('1.7');
@@ -329,7 +329,7 @@ describe('hybrid-reference files (§7.5.8.4)', () => {
     expect(main?.entries.size).toBe(2);
   });
 
-  it('reads a single addressed section via readXrefSectionAt', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-007 reads a single addressed section via readXrefSectionAt', async () => {
     const { bytes, mainOff } = buildHybrid();
     const section = await readXrefSectionAt(bytes, mainOff);
     expect(section.kind).toBe('table');

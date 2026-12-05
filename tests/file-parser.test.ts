@@ -16,7 +16,7 @@ const CATALOG = '1 0 obj << /Type /Catalog >> endobj\n';
 const STRING_OBJ = '2 0 obj (Brillig) endobj\n';
 
 describe('minimal file (§7.5.2, §7.5.4, §7.5.5)', () => {
-  it('parses header version, resolves the catalog, and fetches objects', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-001 parses header version, resolves the catalog, and fetches objects', async () => {
     const doc = await parsePdf(buildPdf([CATALOG, STRING_OBJ]).bytes);
     expect(doc.version).toBe('1.7');
     const catalog = await doc.getCatalog();
@@ -30,12 +30,12 @@ describe('minimal file (§7.5.2, §7.5.4, §7.5.5)', () => {
     expect(new TextDecoder().decode(s.bytes)).toBe('Brillig');
   });
 
-  it('accepts a 2.0 header', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-001 accepts a 2.0 header', async () => {
     const doc = await parsePdf(buildPdf([CATALOG], { header: '%PDF-2.0\n' }).bytes);
     expect(doc.version).toBe('2.0');
   });
 
-  it('rejects a header that is not %PDF-1.n / %PDF-2.n (§7.5.2, 2020 rule)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-001 rejects a header that is not %PDF-1.n / %PDF-2.n (§7.5.2, 2020 rule)', async () => {
     await expect(parsePdf(buildPdf([CATALOG], { header: '%PDF-3.0\n' }).bytes)).rejects.toThrow(
       /§7\.5\.2/,
     );
@@ -43,7 +43,7 @@ describe('minimal file (§7.5.2, §7.5.4, §7.5.5)', () => {
 });
 
 describe('offsets are calculated from the PERCENT SIGN (§7.5.2)', () => {
-  it('parses a file whose PDF data does not start at byte 0 (corpus: offset start)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-001 parses a file whose PDF data does not start at byte 0 (corpus: offset start)', async () => {
     const junk = 'JUNK BYTES BEFORE THE HEADER  \n';
     const doc = await parsePdf(buildPdf([CATALOG, STRING_OBJ], { junkBefore: junk }).bytes);
     expect(doc.origin).toBe(enc(junk).length);
@@ -56,23 +56,23 @@ describe('xref entry format (§7.5.4: exactly 20 bytes)', () => {
     [' \r', 'SP CR'],
     [' \n', 'SP LF'],
     ['\r\n', 'CR LF'],
-  ])('accepts the %s (%s) entry EOL', async (eol) => {
+  ])('SPEC-NORMATIVEPDF-FILE-004 accepts the %s (%s) entry EOL', async (eol) => {
     expect((await parsePdf(buildPdf([CATALOG], { entryEol: eol }).bytes)).version).toBe('1.7');
   });
 
-  it('rejects any other 2-character ending (LF LF)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-004 rejects any other 2-character ending (LF LF)', async () => {
     await expect(parsePdf(buildPdf([CATALOG], { entryEol: '\n\n' }).bytes)).rejects.toThrow(
       /§7\.5\.4/,
     );
   });
 
-  it('rejects a 19-byte entry (single-char EOL)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-004 rejects a 19-byte entry (single-char EOL)', async () => {
     await expect(parsePdf(buildPdf([CATALOG], { entryEol: '\n' }).bytes)).rejects.toThrow(
       /§7\.5\.4/,
     );
   });
 
-  it('accepts a free-list head whose generation is not 65535 — R-7.5.4-31 is conformance, not function (veraPDF-corpus TWG A029-pdfa2-pass-b/-d)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-004 accepts a free-list head whose generation is not 65535 — R-7.5.4-31 is conformance, not function (veraPDF-corpus TWG A029-pdfa2-pass-b/-d)', async () => {
     const b = buildPdf([CATALOG]);
     const deviant = b.text.replace('0000000000 65535 f', '0000000019 00000 f');
     const doc = await parsePdf(enc(deviant));
@@ -80,7 +80,7 @@ describe('xref entry format (§7.5.4: exactly 20 bytes)', () => {
     expect((await doc.getCatalog()).kind).toBe('dict');
   });
 
-  it('upgrades the version from a later catalog /Version (§7.7.2 Table 29; incremental-update mechanism of §7.5.2 NOTE 3)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-002 upgrades the version from a later catalog /Version (§7.7.2 Table 29; incremental-update mechanism of §7.5.2 NOTE 3)', async () => {
     const doc = await parsePdf(
       buildPdf(['1 0 obj << /Type /Catalog /Version /2.0 >> endobj\n']).bytes,
     );
@@ -88,7 +88,7 @@ describe('xref entry format (§7.5.4: exactly 20 bytes)', () => {
     expect(doc.version).toBe('2.0');
   });
 
-  it('keeps the header version when it is later than the catalog /Version (Table 29: "the header specifies a later version")', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-002 keeps the header version when it is later than the catalog /Version (Table 29: "the header specifies a later version")', async () => {
     const doc = await parsePdf(
       buildPdf(['1 0 obj << /Type /Catalog /Version /1.4 >> endobj\n'], {
         header: '%PDF-2.0\n',
@@ -98,13 +98,13 @@ describe('xref entry format (§7.5.4: exactly 20 bytes)', () => {
     expect(doc.version).toBe('2.0');
   });
 
-  it('rejects a catalog /Version that is not a name (Table 29: "shall be a name object, not a number")', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-002 rejects a catalog /Version that is not a name (Table 29: "shall be a name object, not a number")', async () => {
     await expect(
       parsePdf(buildPdf(['1 0 obj << /Type /Catalog /Version 2.0 >> endobj\n']).bytes),
     ).rejects.toThrow(/Table 29/);
   });
 
-  it('accepts a startxref that points at the EOL just before the xref keyword (measured: veraPDF-corpus 6-6-2-3-2-t01-pass-c)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-003 accepts a startxref that points at the EOL just before the xref keyword (measured: veraPDF-corpus 6-6-2-3-2-t01-pass-c)', async () => {
     const b = buildPdf([CATALOG]);
     // Point startxref one byte early, at the EOL preceding `xref`. The
     // builder places `xref` at a known offset; recompute it from the text.
@@ -115,17 +115,17 @@ describe('xref entry format (§7.5.4: exactly 20 bytes)', () => {
 });
 
 describe('resolution rules (§7.3.10, §7.5.4, Table 15)', () => {
-  it('reads an undefined object as null (R-7.3.10-13)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-006 reads an undefined object as null (R-7.3.10-13)', async () => {
     const doc = await parsePdf(buildPdf([CATALOG]).bytes);
     expect(await doc.getObject(99, 0)).toEqual({ kind: 'null' });
   });
 
-  it('reads a generation mismatch as null (R-7.3.10-6: the pair identifies the object)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-006 reads a generation mismatch as null (R-7.3.10-6: the pair identifies the object)', async () => {
     const doc = await parsePdf(buildPdf([CATALOG, STRING_OBJ]).bytes);
     expect(await doc.getObject(2, 1)).toEqual({ kind: 'null' });
   });
 
-  it('errors when the xref offset points at a different object definition (§7.5.4)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-006 errors when the xref offset points at a different object definition (§7.5.4)', async () => {
     const b = buildPdf([CATALOG, STRING_OBJ]);
     // Point object 2 at object 1's definition.
     const off1 = b.objectOffsets[0];
@@ -136,7 +136,7 @@ describe('resolution rules (§7.3.10, §7.5.4, Table 15)', () => {
     await expect(doc.getObject(2, 0)).rejects.toThrow(/§7\.5\.4/);
   });
 
-  it('ignores entries with object numbers greater than Size — literally (Table 15)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-005 ignores entries with object numbers greater than Size — literally (Table 15)', async () => {
     // Table 15: "Any object ... whose number is greater than this value
     // shall be ignored". With Size = 1: entry 2 (> Size) is ignored;
     // entry 1 (== Size) is the boundary — the clause says "greater
@@ -165,7 +165,7 @@ describe('incremental update chain (§7.5.4, §7.5.6, Table 15 Prev)', () => {
     return { bytes: enc(base.text + upd) };
   }
 
-  it('the newest section wins for updated objects; older sections still serve the rest', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-007 the newest section wins for updated objects; older sections still serve the rest', async () => {
     const doc = await parsePdf(withUpdate().bytes);
     const s = await doc.getObject(2, 0);
     expect(s.kind).toBe('string');
@@ -176,7 +176,7 @@ describe('incremental update chain (§7.5.4, §7.5.6, Table 15 Prev)', () => {
 });
 
 describe('streams resolved through the document (§7.3.10 EXAMPLE 3 end-to-end)', () => {
-  it('resolves an indirect /Length through the cross-reference table', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-006 resolves an indirect /Length through the cross-reference table', async () => {
     const body = 'Hello';
     const streamObj = `2 0 obj << /Length 3 0 R >> stream\n${body}\nendstream endobj\n`;
     const lengthObj = `3 0 obj ${body.length} endobj\n`;
@@ -189,17 +189,17 @@ describe('streams resolved through the document (§7.3.10 EXAMPLE 3 end-to-end)'
 });
 
 describe('tail structure (§7.5.5)', () => {
-  it('rejects a missing %%EOF', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-003 rejects a missing %%EOF', async () => {
     const b = buildPdf([CATALOG], { tailSource: (sx) => `startxref\n${sx}\n` });
     await expect(parsePdf(b.bytes)).rejects.toThrow(/%%EOF/);
   });
 
-  it('rejects a missing startxref', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-003 rejects a missing startxref', async () => {
     const b = buildPdf([CATALOG], { tailSource: () => '%%EOF\n' });
     await expect(parsePdf(b.bytes)).rejects.toThrow(/startxref/);
   });
 
-  it('🔴 accepts bytes after %%EOF — a conformance rule, not a functional one (§7.5.5)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-003 🔴 accepts bytes after %%EOF — a conformance rule, not a functional one (§7.5.5)', async () => {
     // "The last line of the file shall contain only the end-of-file marker,
     // %%EOF" — so trailing bytes violate the clause. This parser does not
     // enforce it, on the same grounds as R-7.5.4-31: nothing about locating
@@ -219,27 +219,27 @@ describe('tail structure (§7.5.5)', () => {
     expect((await doc.getCatalog()).kind).toBe('dict');
   });
 
-  it('accepts white-space between the last entry and trailer (§7.2.3; the PDF Association incremental-save example has a blank line there)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-005 accepts white-space between the last entry and trailer (§7.2.3; the PDF Association incremental-save example has a blank line there)', async () => {
     const b = buildPdf([CATALOG, STRING_OBJ]);
     const spaced = b.text.replace('trailer\n', '\r\n\ntrailer\n');
     const doc = await parsePdf(enc(spaced));
     expect((await doc.getObject(2, 0)).kind).toBe('string');
   });
 
-  it('rejects a comment between xref and trailer (§7.5.4, 2020 clarification)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-005 rejects a comment between xref and trailer (§7.5.4, 2020 clarification)', async () => {
     const b = buildPdf([CATALOG]);
     const broken = b.text.replace('trailer\n', '%comment\ntrailer\n');
     await expect(parsePdf(enc(broken))).rejects.toThrow(/comments are not permitted/);
   });
 
-  it('rejects a missing Size (Table 15)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-005 rejects a missing Size (Table 15)', async () => {
     const b = buildPdf([CATALOG], {
       trailerSource: () => 'trailer\n<< /Root 1 0 R >>\n',
     });
     await expect(parsePdf(b.bytes)).rejects.toThrow(/Size/);
   });
 
-  it('rejects a startxref pointing at an object that is not a cross-reference stream (§7.5.8)', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-003 rejects a startxref pointing at an object that is not a cross-reference stream (§7.5.8)', async () => {
     // startxref pointing at the catalog object: it parses as an indirect
     // object, but it is a dictionary, not a stream — the §7.5.8.1 check
     // fires before the Type /XRef check ever runs.
@@ -247,7 +247,7 @@ describe('tail structure (§7.5.5)', () => {
     await expect(parsePdf(b.bytes)).rejects.toThrow(/§7\.5\.8\.1/);
   });
 
-  it('reports a cyclic Prev chain rather than looping forever', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-009 reports a cyclic Prev chain rather than looping forever', async () => {
     // Build manually: xref section whose trailer Prev points at itself.
     const header = '%PDF-1.7\n';
     const cat = CATALOG;

@@ -50,32 +50,32 @@ function withPrev(prev: number): Uint8Array {
 }
 
 describe('the walk reports why it stopped, in three kinds (§7.5.6)', () => {
-  it('a trailer with no /Prev is complete', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-009 a trailer with no /Prev is complete', async () => {
     const chain = await readXrefChain(buildPdf([CATALOG, NODE, PAGE]).bytes);
     expect(chain.stop).toEqual({ kind: 'complete' });
     expect(chain.sections.length).toBe(1);
   });
 
-  it('a chain that was walked to the end is complete even with several sections', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-009 a chain that was walked to the end is complete even with several sections', async () => {
     const base = buildPdf([CATALOG, NODE, PAGE]);
     const chain = await readXrefChain(withPrev(base.xrefOffset));
     expect(chain.stop).toEqual({ kind: 'complete' });
     expect(chain.sections.length).toBe(2);
   });
 
-  it('/Prev 0 stops the walk and says so, rather than passing for the end', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-009 /Prev 0 stops the walk and says so, rather than passing for the end', async () => {
     const chain = await readXrefChain(withPrev(0));
     expect(chain.stop.kind).toBe('prev-zero');
     expect(chain.sections.length).toBe(1); // the newest section was read
   });
 
-  it('/Prev pointing at something that is not a section stops the walk', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-009 /Prev pointing at something that is not a section stops the walk', async () => {
     const chain = await readXrefChain(withPrev(12));
     expect(chain.stop.kind).toBe('unreadable');
     expect(chain.sections.length).toBe(1);
   });
 
-  it('the newest section failing is still an error — there would be no document', async () => {
+  it('SPEC-NORMATIVEPDF-FILE-009 the newest section failing is still an error — there would be no document', async () => {
     const broken = enc('%PDF-1.7\n1 0 obj << >> endobj\nstartxref\n9\n%%EOF\n');
     await expect(parsePdf(broken)).rejects.toThrow();
   });
