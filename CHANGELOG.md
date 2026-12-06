@@ -3,6 +3,35 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.10.2] — 2026-12-06 (proposed)
+
+### Fixed
+
+- **Writing a large document no longer needs heap many times the size of the output**
+  (`SPEC-NORMATIVEPDF-SERIALIZE-002`, `SPEC-NORMATIVEPDF-SERIALIZE-003`, OpenSpec change
+  `bytewriter-chunks`, #10).
+  - Symptom: pdf-writer-mcp's `delete_pages "1"` on the S1000D Issue 7 specification (56.1 MB,
+    3,700 pages, 64.2 MB written) reached 1,995 MB of heap inside `save()` and ran out of memory
+    with a 256 MiB heap limit (pdf-writer-mcp#39). A document holding 4 MiB of literal strings
+    needed more than 512 MiB.
+  - Cause: `ByteWriter` held every piece passed to `bytes()` as its own `Uint8Array`, and names
+    and literal strings passed one array per byte written as itself. A small `Uint8Array` costs
+    about 219 bytes of heap. Writing Issue 7 called `bytes()` 7,581,891 times.
+  - Now writes under 4 KiB are packed into 64 KiB blocks; writes of 4 KiB or more are still held
+    as the array passed (so an incremental update does not copy the original file). Names and
+    literal strings pass the bytes written as themselves in runs. The bytes written and
+    `ByteWriter.length` are unchanged.
+  - Measured (Linux x64, Node 22.23.5, one run each, the highest heap `--trace-gc` reported
+    before a collection): Issue 7 `delete_pages "1"` went from 1,995 MB and 6.4 s to 250 MB and
+    2.7 s, and passes with a 256 MiB heap limit. The output is byte-identical.
+  - Bytes unchanged across the corpus: every pdf20examples (7) and veraPDF-corpus (2,907) specimen,
+    plus 3 working files was rewritten three ways (cross-reference table, stream, object streams) and
+    given an incremental update two ways (table, stream) with 0.10.1 and with this change;
+    all 14,450 outputs are identical (SHA-256), and the 59 that fail fail the same way on both.
+  - `bytes()` now documents that the caller shall not change an array after passing it.
+  - Why it was not caught: tests checked the bytes written, not the memory used to write them,
+    and no fixture was large enough for the difference to show.
+
 ## [0.10.1] — 2026-12-06
 
 ### Fixed
