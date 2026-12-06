@@ -20,29 +20,84 @@
 import type { CosDict, CosObject } from '../cos/types.js';
 import { isRegular, isWhitespace } from '../syntax/byte-classes.js';
 
+let chunkCount: (writer: ByteWriter) => number = () => 0;
+
+/**
+ * How many pieces `writer` holds. For tests only (SPEC-NORMATIVEPDF-SERIALIZE-002); not
+ * exported from the package entry point.
+ */
+export function retainedChunkCount(writer: ByteWriter): number {
+  return chunkCount(writer);
+}
+
+/**
+ * Bytes are packed into blocks of this size (SPEC-NORMATIVEPDF-SERIALIZE-002). A small
+ * `Uint8Array` costs about 219 bytes of heap however few bytes it holds, so holding each
+ * write as its own array made a 64 MB file cost 1,871 MB of heap (#10).
+ */
+const BLOCK_SIZE = 64 * 1024;
+
+/**
+ * A write at least this long is held as the array it came in, not copied into a block.
+ * `appendUpdate` passes the whole original file through here, and copying it would double
+ * what an incremental update holds.
+ */
+const LARGE_WRITE = 4 * 1024;
+
 /** Growable byte sink. Kept private so callers cannot leave it half-written. */
 export class ByteWriter {
+  /** Finished pieces, in order: full blocks, the filled part of a block, large writes. */
   #chunks: Uint8Array[] = [];
+  #block: Uint8Array = new Uint8Array(BLOCK_SIZE);
+  #used = 0;
   #length = 0;
+
+  static {
+    chunkCount = (writer) => writer.#chunks.length + (writer.#used > 0 ? 1 : 0);
+  }
 
   /** Bytes written so far — the value a cross-reference offset is taken from. */
   get length(): number {
     return this.#length;
   }
 
+  /**
+   * Appends `data`. A write of 4 KiB or more is held by reference until `toUint8Array()`,
+   * so the caller shall not change `data` after passing it; whether such a change reaches
+   * the output is not specified.
+   */
   bytes(data: Uint8Array): this {
-    this.#chunks.push(data);
     this.#length += data.length;
+    if (data.length >= LARGE_WRITE) {
+      this.#seal();
+      this.#chunks.push(data);
+      return this;
+    }
+    let from = 0;
+    while (from < data.length) {
+      const take = Math.min(data.length - from, BLOCK_SIZE - this.#used);
+      this.#block.set(data.subarray(from, from + take), this.#used);
+      this.#used += take;
+      from += take;
+      if (this.#used === BLOCK_SIZE) this.#seal();
+    }
     return this;
   }
 
   /** ASCII/Latin-1 text. Callers pass only bytes they have already escaped. */
   ascii(text: string): this {
-    const out = new Uint8Array(text.length);
-    for (let i = 0; i < text.length; i += 1) {
-      out[i] = text.charCodeAt(i) & 0xff;
+    if (text.length >= LARGE_WRITE) {
+      const out = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i += 1) out[i] = text.charCodeAt(i) & 0xff;
+      return this.bytes(out);
     }
-    return this.bytes(out);
+    this.#length += text.length;
+    for (let i = 0; i < text.length; i += 1) {
+      this.#block[this.#used] = text.charCodeAt(i) & 0xff;
+      this.#used += 1;
+      if (this.#used === BLOCK_SIZE) this.#seal();
+    }
+    return this;
   }
 
   toUint8Array(): Uint8Array {
@@ -52,7 +107,25 @@ export class ByteWriter {
       out.set(chunk, at);
       at += chunk.length;
     }
+    out.set(this.#block.subarray(0, this.#used), at);
     return out;
+  }
+
+  /**
+   * Moves the filled part of the current block into `#chunks`. A full block is kept as it
+   * is and a new one started; a partly filled block (sealed before a large write) is
+   * copied to its exact length, so that a run of small and large writes does not hold a
+   * mostly empty 64 KiB block per large write.
+   */
+  #seal(): void {
+    if (this.#used === 0) return;
+    if (this.#used === BLOCK_SIZE) {
+      this.#chunks.push(this.#block);
+      this.#block = new Uint8Array(BLOCK_SIZE);
+    } else {
+      this.#chunks.push(this.#block.slice(0, this.#used));
+    }
+    this.#used = 0;
   }
 }
 
@@ -121,8 +194,14 @@ function formatReal(value: number): string {
  */
 function writeName(out: ByteWriter, value: string): void {
   out.ascii('/');
-  for (const byte of UTF8.encode(value)) {
+  const encoded = UTF8.encode(value);
+  // Bytes that are written as themselves go out in runs, not one array per byte (#10).
+  let run = 0;
+  for (let i = 0; i < encoded.length; i += 1) {
+    const byte = encoded[i] as number;
     if (byte === 0x23 || isWhitespace(byte) || !isRegular(byte)) {
+      if (i > run) out.bytes(encoded.subarray(run, i));
+      run = i + 1;
       // 🔴 Upper case. §7.3.5 says "2-digit hexadecimal code" and does not fix
       // the case, so both are legal to write — but readers exist that only
       // decode upper case: pdf-lib matches `/#([\dABCDEF]{2})/g`, so a name
@@ -130,10 +209,9 @@ function writeName(out: ByteWriter, value: string): void {
       // and `/Subtype` on an embedded file stops being the MIME type.
       // Measured 2026-08-15 against pdf-lib 1.17.1 (PDFName.js:10).
       out.ascii(`#${byte.toString(16).toUpperCase().padStart(2, '0')}`);
-    } else {
-      out.bytes(new Uint8Array([byte]));
     }
   }
+  if (run < encoded.length) out.bytes(encoded.subarray(run));
 }
 
 /** §7.3.4.3 — hexadecimal string: hex digits between angle brackets. */
@@ -162,15 +240,21 @@ function writeHexString(out: ByteWriter, value: Uint8Array): void {
  */
 function writeLiteralString(out: ByteWriter, value: Uint8Array): void {
   out.ascii('(');
-  for (const byte of value) {
+  // Bytes that are written as themselves go out in runs, not one array per byte (#10).
+  let run = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const byte = value[i] as number;
     if (byte === 0x28 || byte === 0x29 || byte === 0x5c) {
+      if (i > run) out.bytes(value.subarray(run, i));
+      run = i + 1;
       out.ascii(`\\${String.fromCharCode(byte)}`);
     } else if (byte < 0x20 || byte > 0x7e) {
+      if (i > run) out.bytes(value.subarray(run, i));
+      run = i + 1;
       out.ascii(`\\${byte.toString(8).padStart(3, '0')}`);
-    } else {
-      out.bytes(new Uint8Array([byte]));
     }
   }
+  if (run < value.length) out.bytes(value.subarray(run));
   out.ascii(')');
 }
 
