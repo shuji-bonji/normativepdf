@@ -3,6 +3,39 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.12.0] — 2026-12-10 (proposed)
+
+### Added
+
+- **The name-tree functions accept the order of keys** (`SPEC-NORMATIVEPDF-STRUCT-015`, `016`,
+  OpenSpec change `name-tree-key-order`, #13).
+  - `readNameTree`, `lookupNameTree`, `insertIntoNameTree` and `removeFromNameTree` take an
+    optional last argument, `options.compareKeys`. When given, it decides what is recorded
+    about order, overlap and `/Limits`, which node `/Limits` admits a key into, and where a new
+    pair goes. Without it nothing changes: byte order, as in 0.11.0.
+  - `compareNameTreeKeysAsText` decodes both keys as text strings (§7.9.2.2.1) and compares
+    them by Unicode code point, the shorter first when one begins the other.
+  - Equality stays byte equality whatever is passed (R-7.9.6-12). Two keys the comparison calls
+    equal and whose bytes differ — `(A)` and `<FEFF0041>` — are two keys, kept in byte order.
+    qpdf and PDFium do not tell those two apart; a caller who wants to avoid the pair has to
+    look before adding.
+  - Why: §7.9.6 does not define "lexically", and qpdf 11.9.0 and PDFium compare decoded text.
+    The orders agree while every key of a tree uses one encoding, and they cannot always be made
+    to: a file name outside PDFDocEncoding sits beside an ASCII one. pdf-writer-mcp 0.32.0
+    writes such trees in decoded order — attaching `invoice.xml` and then `2026請求書.pdf` gives
+    a tree 0.11.0 records as out of order and refuses to add to, and in which pikepdf finds
+    both names.
+  - Measured 2026-12-10: adding `zzz.xml` and `aaa.xml` to that file with
+    `compareNameTreeKeysAsText` leaves all four names findable by pikepdf 10.16.0
+    (`key in NameTree`), and `qpdf --check` passes. Adding an ASCII key the same way to
+    "Isartor test suite manual.pdf" (one UTF-16BE key) leaves both findable; in byte order
+    pikepdf finds neither.
+  - The corpus cannot show this change at work: none of its 183 name trees mixes encodings, and
+    reading each with and without the text order gives the same pairs, node counts and records.
+    PDFium was read, not run. Acrobat and pdf.js were not checked.
+  - Nothing in the library decodes a name-tree key unless `compareNameTreeKeysAsText` is passed:
+    §7.9.6 does not say the keys are text strings (R-7.9.6-11).
+
 ## [0.11.0] — 2026-12-09 (proposed)
 
 ### Added
