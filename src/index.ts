@@ -126,9 +126,10 @@ export { buildObjectStream, partitionForObjectStream } from './serialize/object-
 export { ByteWriter, writeIndirectObject, writeObject } from './serialize/object-writer.js';
 export type { BuiltXrefStream, XrefStreamEntry } from './serialize/xref-stream-writer.js';
 export { buildXrefStream } from './serialize/xref-stream-writer.js';
-export type { NameTree } from './struct/name-tree.js';
+export type { NameTree, NameTreeOptions } from './struct/name-tree.js';
 export {
   compareNameTreeKeys,
+  compareNameTreeKeysAsText,
   insertIntoNameTree,
   lookupNameTree,
   NameTreeError,

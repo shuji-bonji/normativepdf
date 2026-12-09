@@ -25,11 +25,18 @@
  * keys; inserting the same name encoded as UTF-16BE was found by both. The
  * clause that covers this is R-7.9.6-11 — any encoding "as long as it is
  * self-consistent". Keys are opaque bytes here, so that consistency cannot be
- * checked in this file: **a caller adding a key should encode it the way the
- * tree's existing keys are encoded.**
+ * checked in this file.
+ *
+ * **Since 0.12.0 a caller can pass the order.** Encodings cannot always be
+ * made to agree — a file name outside PDFDocEncoding has to be UTF-16BE or
+ * UTF-8 while an ASCII one beside it is not — and PDFium orders decoded text
+ * as qpdf does. Every function here takes `options.compareKeys`;
+ * {@link compareNameTreeKeysAsText} is the decoded-text order. The default
+ * stays byte order, and equality stays byte equality whatever is passed.
  */
 
 import type { CosObject } from '../cos/types.js';
+import { decodeTextString } from '../text/text-string.js';
 import {
   insertIntoTree,
   type KeyKind,
@@ -74,6 +81,50 @@ export function compareNameTreeKeys(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length;
 }
 
+/**
+ * An order for name-tree keys that reads them as text strings (§7.9.2.2.1):
+ * each key is decoded — PDFDocEncoding without a byte order mark, UTF-16BE
+ * after `FE FF`, UTF-8 after `EF BB BF` — and the results are compared by
+ * Unicode code point, the shorter first when one begins the other.
+ *
+ * Pass it as `compareKeys` to read or edit a tree the way qpdf and PDFium
+ * order it. §7.9.6 does not say that name-tree keys are text strings
+ * (R-7.9.6-11 leaves the encoding open), so nothing in this library decodes a
+ * key unless this function is passed.
+ *
+ * Returns 0 for two keys whose bytes differ and whose text is the same —
+ * `(A)` and `<FEFF0041>`. The name-tree functions still treat those as two
+ * keys (R-7.9.6-12) and put them in byte order.
+ *
+ * Code point order is the order of UTF-8 bytes. It differs from comparing
+ * JavaScript strings (UTF-16 code units) only between U+E000–U+FFFF and the
+ * characters outside the BMP.
+ */
+export function compareNameTreeKeysAsText(a: Uint8Array, b: Uint8Array): number {
+  const left = Array.from(decodeTextString(a), (character) => character.codePointAt(0) as number);
+  const right = Array.from(decodeTextString(b), (character) => character.codePointAt(0) as number);
+  const shared = Math.min(left.length, right.length);
+  for (let i = 0; i < shared; i += 1) {
+    const difference = (left[i] as number) - (right[i] as number);
+    if (difference !== 0) return difference;
+  }
+  return left.length - right.length;
+}
+
+/** What the name-tree functions accept besides the tree and the key. */
+export interface NameTreeOptions {
+  /**
+   * The order of keys: negative when `a` comes first, positive when `b` does.
+   * Decides what counts as ascending, which node `/Limits` admits a key into,
+   * and where a new pair goes. Defaults to {@link compareNameTreeKeys} (bytes).
+   *
+   * Equality is not decided here: two keys are the same key only when their
+   * bytes are (R-7.9.6-12). Keys this function calls equal are kept in byte
+   * order.
+   */
+  readonly compareKeys?: (a: Uint8Array, b: Uint8Array) => number;
+}
+
 const hex = (bytes: Uint8Array): string =>
   `<${[...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')}>`;
 
@@ -90,27 +141,58 @@ const NAME_KEYS: KeyKind<Uint8Array> = {
 };
 
 /**
+ * The key kind for one call. With no `compareKeys` it is the byte order. With
+ * one, that order decides and byte order breaks its ties — so the result is 0
+ * exactly when the bytes are the same, which is what R-7.9.6-12 calls equal.
+ */
+function keysFor(options: NameTreeOptions | undefined): KeyKind<Uint8Array> {
+  const given = options?.compareKeys;
+  if (given === undefined) return NAME_KEYS;
+  return {
+    ...NAME_KEYS,
+    compare: (a, b) => {
+      const order = given(a, b);
+      // NaN is no answer; treat it as a tie.
+      return order < 0 || order > 0 ? order : compareNameTreeKeys(a, b);
+    },
+  };
+}
+
+/**
  * Read every node and every pair of a name tree, whichever form its root
  * takes (`/Names` or `/Kids`). Keys are the bytes of the string objects;
  * values come back as the tree holds them. Never throws for what the file
  * contains: what Table 36 does not allow is listed in `anomalies`.
+ *
+ * `options.compareKeys` changes which order counts as ascending — and so what
+ * is recorded about order, overlap and `/Limits`. Without it, byte order.
  */
-export async function readNameTree(reader: TreeResolver, root: CosObject): Promise<NameTree> {
-  return readTree(reader, NAME_KEYS, root);
+export async function readNameTree(
+  reader: TreeResolver,
+  root: CosObject,
+  options?: NameTreeOptions,
+): Promise<NameTree> {
+  return readTree(reader, keysFor(options), root);
 }
 
-/** Find one key by its bytes, descending only into nodes whose `/Limits` admits it (Table 36). */
+/**
+ * Find one key by its bytes, descending only into nodes whose `/Limits` admits
+ * it (Table 36). Whether `/Limits` admits a key is decided in the order
+ * `options.compareKeys` gives — byte order without it.
+ */
 export async function lookupNameTree(
   reader: TreeResolver,
   root: CosObject,
   key: Uint8Array,
+  options?: NameTreeOptions,
 ): Promise<TreeLookup> {
-  return lookupTree(reader, NAME_KEYS, root, key);
+  return lookupTree(reader, keysFor(options), root, key);
 }
 
 /**
  * The objects to replace so the tree also holds `key`. Leaves are not split;
- * `/Limits` is widened up to, and not including, the root.
+ * `/Limits` is widened up to, and not including, the root. The place of the
+ * new pair is decided in the order `options.compareKeys` gives.
  *
  * @throws NameTreeError when the tree departs from §7.9.6 or already holds the key.
  */
@@ -119,8 +201,9 @@ export async function insertIntoNameTree(
   root: CosObject,
   key: Uint8Array,
   value: CosObject,
+  options?: NameTreeOptions,
 ): Promise<TreeEdit> {
-  return insertIntoTree(reader, NAME_KEYS, root, key, value);
+  return insertIntoTree(reader, keysFor(options), root, key, value);
 }
 
 /**
@@ -133,6 +216,7 @@ export async function removeFromNameTree(
   reader: TreeResolver,
   root: CosObject,
   key: Uint8Array,
+  options?: NameTreeOptions,
 ): Promise<TreeEdit> {
-  return removeFromTree(reader, NAME_KEYS, root, key);
+  return removeFromTree(reader, keysFor(options), root, key);
 }
