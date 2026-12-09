@@ -1,5 +1,5 @@
 ---
-approved: 2026-12-06
+approved: 2026-12-10
 pr: 13
 implementation: required
 targets: [struct]
