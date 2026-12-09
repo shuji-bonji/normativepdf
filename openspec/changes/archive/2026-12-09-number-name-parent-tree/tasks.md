@@ -33,7 +33,7 @@
 - [x] 4.5 `npm test`、`corpus:survey`・`roundtrip:survey` が変更の前と同じ
 - [ ] 4.6 pdf-writer-mcp の `struct-annot.ts` を仮に乗り換えた dist で、S1000D Issue 4.2 に `add_annotation` をかける（していない。pdf-writer-mcp の変更で行う。コアの関数を直接当てた結果は 4.2）
 - [x] 4.7 CHANGELOG（0.11.0 案。`package.json` の版は上げない）、ROADMAP
-- [ ] 4.7b ADR-0011 の「測っていないこと」の更新（ADR-0011 はリポジトリに入っていない。入れ方が未決）
+- [x] 4.7b ADR-0011 をこの PR に入れる（2026-12-09 の判断）。状態を Accepted にし、1 段目の実装で分かったこと・受入の状態・「測っていないこと」を更新
 - [x] 4.8 record.md
 - [x] 4.9 `openspec archive` の後、`openspec/specs/struct/spec.md` の先頭に front matter（`spec_id: NORMATIVEPDF`・`approved`・`pr`・`introduced_by: number-name-parent-tree`）と Purpose・「できないこと」を書き足す（OpenSpec 1.14.1 は差分の front matter を写さない）
 - [x] 4.10 `npx openspec validate --all && npx spec-ids check` が通る。`spec-ids pr-scope` は archive の後に回す
