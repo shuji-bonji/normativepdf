@@ -15,6 +15,18 @@
  * unsigned byte-wise comparison. Sorting decoded text instead — what a
  * JavaScript `sort()` over strings does — puts a UTF-16BE key (first byte
  * `FE`) in a different place from where its bytes put it.
+ *
+ * 🔴 **qpdf reads the order differently, and it matters when encodings are
+ * mixed.** qpdf 11.9.0 compares name-tree keys after decoding them to
+ * Unicode. Measured 2026-12-09 on "Isartor test suite manual.pdf", whose
+ * `/EmbeddedFiles` holds one UTF-16BE key: inserting an ASCII key in byte
+ * order (`61…` before `FE FF…`) left a tree this library reads without a
+ * record, in which pikepdf's `key in NameTree` answered false for **both**
+ * keys; inserting the same name encoded as UTF-16BE was found by both. The
+ * clause that covers this is R-7.9.6-11 — any encoding "as long as it is
+ * self-consistent". Keys are opaque bytes here, so that consistency cannot be
+ * checked in this file: **a caller adding a key should encode it the way the
+ * tree's existing keys are encoded.**
  */
 
 import type { CosObject } from '../cos/types.js';

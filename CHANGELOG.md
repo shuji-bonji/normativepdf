@@ -3,6 +3,54 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.11.0] — 2026-12-09 (proposed)
+
+### Added
+
+- **Number trees, name trees and the structural parent tree can be read and edited in place**
+  (`SPEC-NORMATIVEPDF-STRUCT-001`〜`014`, OpenSpec change `number-name-parent-tree`, ADR-0011
+  stage 1, pdf-writer-mcp#41).
+  - `readNumberTree` / `readNameTree` walk `/Kids` from the root to every leaf and return every
+    pair in the order the tree holds it, with the node count, leaf count, depth and least and
+    greatest key. `lookupNumberTree` / `lookupNameTree` descend only where `/Limits` admits the
+    key (§7.9.6 Table 36, §7.9.7 Table 37).
+  - What the tables do not allow is recorded, not thrown and not repaired: unreadable and
+    repeated references, depth over 256, `/Limits` that do not match the keys below, keys out of
+    order or repeated, overlapping leaves, and nodes of the wrong shape (`TREE_ANOMALY_KINDS`).
+  - `insertInto…` / `removeFrom…` return the objects to replace and write nothing. Leaves are
+    not split; `/Limits` is corrected up to, and not including, the root; an emptied leaf leaves
+    its parent's `/Kids`. A tree for which anything was recorded is refused
+    (`NumberTreeError` / `NameTreeError`, §6.3.2.1), except a root that is an empty dictionary.
+  - Name-tree keys are the bytes of the string objects, compared byte by byte as unsigned
+    values, the shorter first when one begins the other (R-7.9.6-10, R-7.9.6-12;
+    `compareNameTreeKeys`).
+  - `readParentTree` / `lookupParentTree` find the parent structure element from
+    `/StructParents` and an MCID, or from `/StructParent` (§14.7.5.4). `addToParentTree` takes
+    the key from `/ParentTreeNextKey` and increments it (R-14.7.5.4-10/-11); a file without one
+    (Table 354: optional — 152 of the 590 corpus files with a structure tree root) gets the
+    greatest key plus one, and the result says so. A `/ParentTreeNextKey` that is not greater
+    than every key is refused (`ParentTreeError`, R-14.7.5.4-9).
+  - Why: pdf-writer-mcp read only the root's `/Nums`, so adding one annotation to S1000D
+    Issue 4.2 replaced a parent tree of 12,895 entries in 429 nodes with a tree of one entry, with
+    no warning (pdf-writer-mcp#41). No corpus file has a parent tree with `/Kids`, so no
+    regression run could have shown it.
+  - Measured on S1000D Issue 4.2 (46.8 MB): `addToParentTree` rewrites three objects (the last
+    leaf, its parent, the structure tree root); the saved file has 12,896 entries in 429 nodes and
+    `/ParentTreeNextKey` 13327, by this library and by pikepdf 10.16.0 (qpdf 11.9.0) alike, and
+    `qpdf --check` reports nothing.
+  - Measured on the corpus (2,914 files): the new readers find the same trees as the count made
+    before the change (590 parent trees, none with `/Kids`; 98 `/IDTree`; 54 `/EmbeddedFiles`),
+    and record nothing but nine roots that are empty dictionaries. `corpus:survey` (2886/2907)
+    and `roundtrip:survey` (2881, qpdf) match their baselines.
+  - 🔴 **qpdf orders name-tree keys differently.** qpdf 11.9.0 compares keys after decoding them
+    to Unicode. For keys in one encoding the two orders agree in practice; in a tree that mixes
+    PDFDocEncoding and UTF-16BE keys they do not, and qpdf then fails to find keys that are
+    there (measured: adding an ASCII key to the UTF-16BE `/EmbeddedFiles` of "Isartor test suite
+    manual.pdf" made `key in NameTree` false for both keys, while listing still returned both).
+    R-7.9.6-11 allows any encoding "as long as it is self-consistent": a caller adding a key
+    should encode it as the tree's existing keys are encoded. This library does not decode keys
+    and cannot check that.
+
 ## [0.10.2] — 2026-12-06 (proposed)
 
 ### Fixed
