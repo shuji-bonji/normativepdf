@@ -126,6 +126,40 @@ export { buildObjectStream, partitionForObjectStream } from './serialize/object-
 export { ByteWriter, writeIndirectObject, writeObject } from './serialize/object-writer.js';
 export type { BuiltXrefStream, XrefStreamEntry } from './serialize/xref-stream-writer.js';
 export { buildXrefStream } from './serialize/xref-stream-writer.js';
+export type { NameTree } from './struct/name-tree.js';
+export {
+  compareNameTreeKeys,
+  insertIntoNameTree,
+  lookupNameTree,
+  NameTreeError,
+  readNameTree,
+  removeFromNameTree,
+} from './struct/name-tree.js';
+export type { NumberTree } from './struct/number-tree.js';
+export {
+  insertIntoNumberTree,
+  lookupNumberTree,
+  NumberTreeError,
+  readNumberTree,
+  removeFromNumberTree,
+} from './struct/number-tree.js';
+export type {
+  ParentLookup,
+  ParentTree,
+  ParentTreeAddition,
+  ParentTreeAnomaly,
+  ParentTreeAnomalyKind,
+  ParentTreeEdit,
+  ParentTreeQuery,
+} from './struct/parent-tree.js';
+export {
+  addToParentTree,
+  lookupParentTree,
+  PARENT_TREE_ANOMALY_KINDS,
+  ParentTreeError,
+  readParentTree,
+  removeFromParentTree,
+} from './struct/parent-tree.js';
 export type {
   BuiltStructTree,
   StructElementOptions,
@@ -137,6 +171,16 @@ export {
   StructTreeError,
   TaggedStream,
 } from './struct/struct-tree.js';
+export type {
+  KeyTree,
+  TreeAnomaly,
+  TreeAnomalyKind,
+  TreeEdit,
+  TreeEntry,
+  TreeLookup,
+  TreeResolver,
+} from './struct/tree-walk.js';
+export { MAX_TREE_DEPTH, TREE_ANOMALY_KINDS } from './struct/tree-walk.js';
 export {
   EOF,
   hexValue,
