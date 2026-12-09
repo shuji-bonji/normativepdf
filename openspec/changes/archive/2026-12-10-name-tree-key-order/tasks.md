@@ -31,4 +31,4 @@
 - [x] 4.4 `npm test`、`corpus:survey`・`roundtrip:survey` が変更の前と同じ
 - [x] 4.5 CHANGELOG（0.12.0 案）、ROADMAP、ADR-0011 への追記
 - [x] 4.6 record.md
-- [ ] 4.7 `openspec archive` の後、`npx openspec validate --all && npx spec-ids check` が通る（警告の件数も読む）。`spec-ids pr-scope` は archive の後に回す
+- [x] 4.7 `openspec archive` の後、`npx openspec validate --all && npx spec-ids check` が通る（警告の件数も読む）。`spec-ids pr-scope` は archive の後に回す
