@@ -135,7 +135,7 @@ introduced_by: number-name-parent-tree
 
 ### Requirement: SPEC-NORMATIVEPDF-STRUCT-009 項目を足すときは、葉を分けずに昇順の位置へ入れ、Limits を根の手前まで直す
 
-`insertIntoNumberTree`・`insertIntoNameTree` は、鍵と値を受け取り、鍵が `/Limits` の範囲に入る葉、無ければ鍵より小さい鍵を持つ最後の葉、それも無ければ最初の葉の `/Nums`（`/Names`）に、昇順を保つ位置で項目を入れる（SHALL）。葉は分けず、節を増やさない（SHALL）。入れた鍵がその葉や祖先の `/Limits` の外にあるときは、その葉から根の手前までの `/Limits` を、新しい最小か最大に直す（SHALL。R-7.9.6-15・R-7.9.6-16）。根には `/Limits` を書かない（SHALL。Table 36・Table 37）。根が `/Nums`（`/Names`）を持つ形なら、根に入れる（SHALL）。文書には書かず、書き換えるオブジェクトの一覧（参照と新しい値）を返す（SHALL）。間接オブジェクトだった節と配列は同じ番号のまま書き換え、根が直接オブジェクトのときは根の新しい値を返す（SHALL）。同じ鍵の項目がすでにあるときは、例外（`NumberTreeError`・`NameTreeError`）を投げる（SHALL）。
+`insertIntoNumberTree`・`insertIntoNameTree` は、鍵が `/Limits` の範囲に入る葉、無ければ鍵より小さい鍵を持つ最後の葉、それも無ければ最初の葉の `/Nums`（`/Names`）に、昇順を保つ位置で項目を入れる（SHALL）。葉は分けず、節を増やさない（SHALL）。入れた鍵が葉や祖先の `/Limits` の外にあるときは、根の手前までの `/Limits` を新しい最小か最大に直す（SHALL。R-7.9.6-15・R-7.9.6-16）。根には `/Limits` を書かない（SHALL。Table 36・Table 37）。根が `/Nums`（`/Names`）を持つ形なら根に入れる（SHALL）。文書には書かず、書き換えの一覧（参照と新しい値）を返す（SHALL）。間接オブジェクトだった節と配列は同じ番号のまま書き換え、根が直接オブジェクトなら根の新しい値を返す（SHALL）。同じ鍵の項目があるときは、例外（`NumberTreeError`・`NameTreeError`）を投げる（SHALL）。
 
 #### Scenario: Kids の形の木の末尾に足すと、最後の葉とその祖先だけが変わる
 
@@ -216,7 +216,7 @@ introduced_by: number-name-parent-tree
 
 ### Requirement: SPEC-NORMATIVEPDF-STRUCT-013 親ツリーに足す鍵は ParentTreeNextKey から払い出し、足したら 1 増やす
 
-`addToParentTree` は、足す値を受け取り、鍵を払い出して親ツリーに項目を足し、構造木の根の `/ParentTreeNextKey` を「払い出した鍵 + 1」にした書き換えを、数の木の書き換えと合わせて返す（SHALL。R-14.7.5.4-10・R-14.7.5.4-11）。`/ParentTreeNextKey` が整数で、親ツリーのどの鍵よりも大きいときは、その値を鍵に使う（SHALL。R-14.7.5.4-9）。`/ParentTreeNextKey` が無いとき（Table 354 で Optional）は、親ツリーの最大の鍵 + 1（項目が 0 件なら 0）を鍵に使い、鍵を親ツリーから求めたことを結果に書く（SHALL）。`/ParentTreeNextKey` が整数でないとき、または親ツリーの最大の鍵以下のときは、例外（`ParentTreeError`）を投げ、書き換えの一覧を返さない（SHALL）。`readParentTree` は、この 2 つの形を例外にせず記録する（SHALL）。`/ParentTree` が無い構造木の根に足すときは、根が `/Nums` に 1 項目を持つ数の木を新しく置く書き換えを返す（SHALL）。
+`addToParentTree` は、足す値を受け取り、鍵を払い出して親ツリーに項目を足し、構造木の根の `/ParentTreeNextKey` を「払い出した鍵 + 1」にした書き換えを、数の木の書き換えと合わせて返す（SHALL。R-14.7.5.4-10・R-14.7.5.4-11）。`/ParentTreeNextKey` が整数で、親ツリーのどの鍵よりも大きいときは、その値を鍵に使う（SHALL。R-14.7.5.4-9）。無いとき（Table 354 で Optional）は、最大の鍵 + 1（項目が 0 件なら 0）を使い、鍵を親ツリーから求めたことを結果に書く（SHALL）。整数でないとき、または最大の鍵以下のときは、例外（`ParentTreeError`）を投げ、書き換えの一覧を返さない（SHALL）。`readParentTree` は、この 2 つの形を例外にせず記録する（SHALL）。`/ParentTree` が無い根に足すときは、根が `/Nums` に 1 項目を持つ数の木を新しく置く書き換えを返す（SHALL）。
 
 #### Scenario: Kids の形の親ツリーに足すと、項目が 1 つ増え ParentTreeNextKey が 1 増える
 

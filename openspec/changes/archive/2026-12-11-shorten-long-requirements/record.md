@@ -10,4 +10,5 @@ PDF family の OpenSpec + spec-ids 導入（pdf-agent-stack `docs/specs/31`）�
 | 提案の前の測定 | 本文の長さ: FILE-008 562 字、STRUCT-009 519 字、STRUCT-013 542 字 → 493・489・482 字。「（SHALL）」の数は 7・8・6 で、前後で同じ |
 | 採らなかった案 | 分ける案。FILE-008 を 3 つ、STRUCT-009・013 を 2 つずつに分け、Scenario を新しい要求（FILE-012・013、STRUCT-017・018）へ移す差分を書いた。`openspec validate --all` は、MODIFIED が Scenario を落とすことを 3 件ともエラーにした（`omits scenario(s) the current spec still has`）。`spec-ids next` は番号を表示するだけで予約しないので、この 4 つの番号は使われていない |
 | 使い捨ての複製での確認 | `openspec/` を `/tmp` に複製し、`approved`・`pr` を仮に埋めて `openspec archive` を回した。`validate --all` は 6 件とも通り、警告は 0 件 |
-| 人が判断した箇所 | （承認の後に書く） |
+| 人が判断した箇所 | 2026-12-11。「人が判断すること」3 点は、提案の案のまま承認された（詰める・言い換えはこのまま・版は上げない。承認の commit `fde0e9c`） |
+| 取り込み | `openspec archive` の後、`openspec validate --all` は 6 件とも通り、500 字超の警告は 0 件。`spec-ids check`・`spec-ids pr-scope` は終了コード 0。正本で変わった行は、3 つの要求の本文の 3 行だけ |
