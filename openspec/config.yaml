@@ -11,7 +11,9 @@ context: |
   採点は pdf-verify-mcp（veraPDF）、読み戻しは独立実装（qpdf --check / poppler）で行う（docs/GUARDS.md T-2）。
   実装仕様を決める前に、必ず pdf-spec-mcp で ISO 32000-1/-2・TS 32001〜32005 の原文を確かめ、
   条項番号を推測で書かない（引けなかったら引けなかったと書く）。ライブラリの都合・慣習と仕様の要求を分けて書く。
-  条文に反する入力は受け取らずに例外を投げる（回復は @normativepdf/recover の仕事）。出力は時刻・乱数に依存しない。
+  条文に反する入力には書かない（書く関数は例外を投げる）。読む関数は、条文に反する箇所を補わず、例外を投げるか、
+  記録して返す（どちらにするかは各要求に書く。ADR-0007 §6・ADR-0011）。回復は @normativepdf/recover の仕事。
+  出力は時刻・乱数に依存しない。
   仕様は openspec/specs/<capability>/spec.md が正本で、日本語で書く。capability は src の層の単位
   （syntax / file / filter / encrypt / serialize / doc / text / font / struct / content / conformance）で、
   ディレクトリ名と同じ名前にする。ISO の節番号は capability の名前ではなく、各要求の根拠に書く。
