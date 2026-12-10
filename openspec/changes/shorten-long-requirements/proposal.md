@@ -1,6 +1,6 @@
 ---
-approved:
-pr:
+approved: 2026-12-11
+pr: 15
 implementation: none
 targets: [file, struct]
 ---
