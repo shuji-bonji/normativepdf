@@ -33,6 +33,8 @@ import type { CosDict, CosObject } from '../cos/types.js';
 import { dictGetRaw } from '../cos/types.js';
 import { EncryptionError } from '../encrypt/standard-handler.js';
 import type { PdfDocument } from '../file/file-parser.js';
+import type { ByteInput, ByteSource } from '../syntax/byte-source.js';
+import { inputLength, isByteSource, lastIndexOfSequence } from '../syntax/byte-source.js';
 import type { WritableObject } from './file-writer.js';
 import { ByteWriter, writeIndirectObject, writeObject } from './object-writer.js';
 import type { XrefStreamEntry } from './xref-stream-writer.js';
@@ -161,7 +163,44 @@ export interface AppendUpdateResult {
  * a mistake cannot leave the module quietly.
  */
 export function appendUpdate(input: AppendUpdateInput): AppendUpdateResult {
-  const { original, previousXrefOffset, previousTrailer, objects, deleted = [] } = input;
+  const { original } = input;
+  const { appended, xrefOffset } = writeUpdateSection(input, {
+    length: original.length,
+    lastByte: original.at(-1),
+  });
+  const out = new ByteWriter();
+  out.bytes(original);
+  out.bytes(appended);
+  const bytes = out.toUint8Array();
+  assertOriginalIntact(original, bytes);
+  return { bytes, xrefOffset };
+}
+
+/** What the appended section needs to know about the file it follows. */
+interface UpdateBase {
+  /** Length of the file being updated, in bytes. */
+  readonly length: number;
+  /** Its last byte, to decide whether %%EOF ended its line (§7.5.5). */
+  readonly lastByte: number | undefined;
+}
+
+/** The appended part of an update, and the offset of its cross-reference section. */
+interface UpdateSection {
+  readonly appended: Uint8Array;
+  readonly xrefOffset: number;
+}
+
+/**
+ * Write the part an incremental update appends — objects, cross-reference
+ * section, trailer, `startxref`, `%%EOF` — without the original bytes
+ * (SPEC-NORMATIVEPDF-SERIALIZE-004). Offsets are measured as if the section
+ * followed a file of `base.length` bytes, which is where §7.5.6 puts it.
+ */
+function writeUpdateSection(
+  input: Omit<AppendUpdateInput, 'original'>,
+  base: UpdateBase,
+): UpdateSection {
+  const { previousXrefOffset, previousTrailer, objects, deleted = [] } = input;
   const origin = input.origin ?? 0;
 
   // §7.6.2: in an encrypted document every string and stream is
@@ -196,10 +235,12 @@ export function appendUpdate(input: AppendUpdateInput): AppendUpdateResult {
   }
 
   const out = new ByteWriter();
-  out.bytes(original);
+  // Offsets are measured from the header of the whole file (§7.5.2), and the
+  // section starts where the original ends.
+  const at = (): number => base.length + out.length - origin;
   // §7.5.5 requires %%EOF on a line of its own; if the original did not end
   // with an EOL the appended object would continue that line.
-  const lastByte = original.at(-1);
+  const lastByte = base.lastByte;
   if (lastByte !== 0x0a && lastByte !== 0x0d) {
     out.ascii('\n');
   }
@@ -211,7 +252,7 @@ export function appendUpdate(input: AppendUpdateInput): AppendUpdateResult {
       );
     }
     // Offsets are measured from the header, not from byte 0 (§7.5.2).
-    changed.set(objectNumber, { generation: generationNumber, offset: out.length - origin });
+    changed.set(objectNumber, { generation: generationNumber, offset: at() });
     writeIndirectObject(out, objectNumber, generationNumber, object);
   }
   for (const { objectNumber, generationNumber } of deleted) {
@@ -244,8 +285,7 @@ export function appendUpdate(input: AppendUpdateInput): AppendUpdateResult {
     }
     return finishWithXrefStream({
       out,
-      origin,
-      original,
+      at,
       changed,
       numbers,
       streamNumber,
@@ -255,7 +295,7 @@ export function appendUpdate(input: AppendUpdateInput): AppendUpdateResult {
     });
   }
 
-  const xrefOffset = out.length - origin;
+  const xrefOffset = at();
   out.ascii('xref\n');
   for (const { start, count } of subsections(numbers)) {
     out.ascii(`${start} ${count}\n`);
@@ -280,9 +320,7 @@ export function appendUpdate(input: AppendUpdateInput): AppendUpdateResult {
   writeObject(out, buildTrailer(previousTrailer, previousXrefOffset, size));
   out.ascii(`\nstartxref\n${xrefOffset}\n%%EOF\n`);
 
-  const bytes = out.toUint8Array();
-  assertOriginalIntact(original, bytes);
-  return { bytes, xrefOffset };
+  return { appended: out.toUint8Array(), xrefOffset };
 }
 
 /**
@@ -295,16 +333,16 @@ export function appendUpdate(input: AppendUpdateInput): AppendUpdateResult {
  */
 function finishWithXrefStream(input: {
   out: ByteWriter;
-  origin: number;
-  original: Uint8Array;
+  /** Offset from the header of the byte `out` writes next. */
+  at: () => number;
   changed: ReadonlyMap<number, { generation: number; offset: number | null }>;
   numbers: readonly number[];
   streamNumber: number;
   size: number;
   previousTrailer: CosDict;
   previousXrefOffset: number;
-}): AppendUpdateResult {
-  const { out, origin, original, changed, numbers, streamNumber, size } = input;
+}): UpdateSection {
+  const { out, at, changed, numbers, streamNumber, size } = input;
 
   const entries = new Map<number, XrefStreamEntry>();
   for (const number of numbers) {
@@ -322,7 +360,7 @@ function finishWithXrefStream(input: {
 
   // The stream needs an entry for itself (R-7.5.8.3-5), so its offset is taken
   // before it is written.
-  const xrefOffset = out.length - origin;
+  const xrefOffset = at();
   entries.set(streamNumber, { type: 'in-use', offset: xrefOffset, generation: 0 });
 
   const trailerEntries = new Map<string, CosObject>(input.previousTrailer.entries);
@@ -332,9 +370,7 @@ function finishWithXrefStream(input: {
   writeIndirectObject(out, streamNumber, 0, stream);
   out.ascii(`startxref\n${xrefOffset}\n%%EOF\n`);
 
-  const bytes = out.toUint8Array();
-  assertOriginalIntact(original, bytes);
-  return { bytes, xrefOffset };
+  return { appended: out.toUint8Array(), xrefOffset };
 }
 
 /**
@@ -359,28 +395,92 @@ function assertOriginalIntact(original: Uint8Array, produced: Uint8Array): void 
   }
 }
 
+/** Options shared by `appendUpdateTo` and `appendUpdateSection`. */
+export type AppendUpdateToOptions = Pick<AppendUpdateInput, 'xref'> & {
+  /**
+   * Trailer to carry into the appended section, in place of the one that was
+   * read. §7.5.6 lets an update's trailer differ from the previous one — that
+   * is how `/Root`, `/Info` and `/ID` change — so a caller that edited those
+   * entries passes the result here rather than having them silently dropped.
+   */
+  readonly trailer?: CosDict;
+};
+
 /**
  * Append an update to a parsed document, taking the previous section's offset
  * and trailer from it.
  *
  * The document must have been produced from `original`; the offsets recorded
- * in it are meaningless against any other bytes.
+ * in it are meaningless against any other bytes. This reads the whole file
+ * (`doc.bytes`, SPEC-NORMATIVEPDF-FILE-011); `appendUpdateSection` does not.
  */
 export function appendUpdateTo(
   doc: PdfDocument,
   objects: readonly WritableObject[],
   deleted?: readonly DeletedObject[],
-  options: Pick<AppendUpdateInput, 'xref'> & {
-    /**
-     * Trailer to carry into the appended section, in place of the one that was
-     * read. §7.5.6 lets an update's trailer differ from the previous one — that
-     * is how `/Root`, `/Info` and `/ID` change — so a caller that edited those
-     * entries passes the result here rather than having them silently dropped.
-     */
-    readonly trailer?: CosDict;
-  } = {},
+  options: AppendUpdateToOptions = {},
 ): AppendUpdateResult {
-  const startxref = findLastStartxref(doc.bytes);
+  const original = doc.bytes;
+  return appendUpdate({
+    original,
+    ...updateInputFor(doc, findLastStartxref(original), objects, deleted, options),
+  });
+}
+
+/** What `appendUpdateSection` returns. */
+export interface AppendUpdateSectionResult {
+  /**
+   * The bytes to append to the file, and only those. The file followed by
+   * these bytes is the updated file; the file itself is not changed (§7.5.6).
+   */
+  readonly appended: Uint8Array;
+  /** Length of the file the section follows, in bytes. */
+  readonly originalLength: number;
+  /** Offset of the update's cross-reference section, measured from the header. */
+  readonly xrefOffset: number;
+}
+
+/**
+ * Write only the part an incremental update appends to `doc`'s file
+ * (SPEC-NORMATIVEPDF-SERIALIZE-004・005).
+ *
+ * The original file followed by `appended` is, byte for byte, what
+ * `appendUpdateTo` returns for the same arguments. It never reads `doc.bytes`:
+ * §7.5.6 leaves the original contents intact, so all an update needs from them
+ * is the file's length, its last `startxref` (the new `/Prev`) and its last
+ * byte (whether %%EOF ended its line, §7.5.5) — all at the end of the file.
+ * A document opened from a {@link ByteSource} is read only there; writing the
+ * bytes after the file is the caller's job.
+ */
+export function appendUpdateSection(
+  doc: PdfDocument,
+  objects: readonly WritableObject[],
+  deleted?: readonly DeletedObject[],
+  options: AppendUpdateToOptions = {},
+): AppendUpdateSectionResult {
+  const input = doc.input;
+  const length = inputLength(input);
+  const lastByte =
+    length === 0
+      ? undefined
+      : isByteSource(input)
+        ? input.read(length - 1, length)[0]
+        : input.at(-1);
+  const { appended, xrefOffset } = writeUpdateSection(
+    updateInputFor(doc, findLastStartxref(input), objects, deleted, options),
+    { length, lastByte },
+  );
+  return { appended, originalLength: length, xrefOffset };
+}
+
+/** The `appendUpdate` input both entry points derive from a parsed document. */
+function updateInputFor(
+  doc: PdfDocument,
+  startxref: number | null,
+  objects: readonly WritableObject[],
+  deleted: readonly DeletedObject[] | undefined,
+  options: AppendUpdateToOptions,
+): Omit<AppendUpdateInput, 'original'> {
   if (startxref === null) {
     throw new Error(
       'no startxref found, so the previous cross-reference section cannot be named (§7.5.5)',
@@ -394,8 +494,7 @@ export function appendUpdateTo(
   for (const number of doc.xref.keys()) if (number > highest) highest = number;
   for (const o of objects) if (o.objectNumber > highest) highest = o.objectNumber;
   for (const o of deleted ?? []) if (o.objectNumber > highest) highest = o.objectNumber;
-  return appendUpdate({
-    original: doc.bytes,
+  return {
     previousXrefOffset: startxref,
     previousTrailer: options.trailer ?? doc.trailer,
     objects,
@@ -403,29 +502,26 @@ export function appendUpdateTo(
     origin: doc.origin,
     ...(options.xref === undefined ? {} : { xref: options.xref }),
     ...(options.xref === 'stream' ? { xrefStreamObjectNumber: highest + 1 } : {}),
-  });
+  };
 }
 
 /** `startxref` as bytes; the module stays free of Node-only globals. */
 const STARTXREF = [0x73, 0x74, 0x61, 0x72, 0x74, 0x78, 0x72, 0x65, 0x66];
 
-/** The value the file's last `startxref` carries (§7.5.5). */
-function findLastStartxref(bytes: Uint8Array): number | null {
-  let at = -1;
-  outer: for (let i = bytes.length - STARTXREF.length; i >= 0; i -= 1) {
-    for (let j = 0; j < STARTXREF.length; j += 1) {
-      if (bytes[i + j] !== STARTXREF[j]) {
-        continue outer;
-      }
-    }
-    at = i;
-    break;
-  }
+/**
+ * The value the file's last `startxref` carries (§7.5.5). The keyword is
+ * searched for from the end, so a source is read only near its end.
+ */
+function findLastStartxref(input: ByteInput): number | null {
+  const at = lastIndexOfSequence(input, STARTXREF);
   if (at < 0) {
     return null;
   }
+  const length = inputLength(input);
+  const from = at + STARTXREF.length;
+  const bytes = isByteSource(input) ? input.read(from, length) : input.subarray(from);
 
-  let i = at + STARTXREF.length;
+  let i = 0;
   for (; i < bytes.length; i += 1) {
     const byte = bytes[i];
     if (byte !== 0x20 && byte !== 0x0a && byte !== 0x0d) {

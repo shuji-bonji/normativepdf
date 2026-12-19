@@ -8,7 +8,7 @@ introduced_by: allocate-large-xref
 
 ## Purpose
 
-`src/serialize/` の層（`ByteWriter`・`writeObject`・`writeFile`・`appendUpdate`・`appendUpdateTo`・`buildObjectStream`・`buildXrefStream`・`encryptPdf`）が、COS のオブジェクトをバイト列に書き、ファイル全体か増分更新として書き出す方法を定めます。
+`src/serialize/` の層（`ByteWriter`・`writeObject`・`writeFile`・`appendUpdate`・`appendUpdateTo`・`appendUpdateSection`・`buildObjectStream`・`buildXrefStream`・`encryptPdf`）が、COS のオブジェクトをバイト列に書き、ファイル全体か増分更新として書き出す方法を定めます。
 ISO 32000-2 §7.5（ファイルの構造）を書き出す側から写した層です。増分更新は、元のバイト列をそのまま残し、変更・置換・削除したオブジェクトの項目だけを持つ相互参照の節と trailer を後ろに足します（§7.5.6）。
 
 この初版は、change `allocate-large-xref`（#8）の要求 1 件（SERIALIZE-001）だけで起こしたものです。
@@ -47,3 +47,26 @@ ISO 32000-2 §7.5（ファイルの構造）を書き出す側から写した層
 
 - **WHEN** `PdfDocumentEditor.create()` に 64 KiB のリテラル文字列を 64 個割り当て、`--max-old-space-size=128` の子プロセスで `save()` を呼ぶ
 - **THEN** 子プロセスは終了コード 0 で終わり、保存したバイト列を開き直すと 64 個の文字列がそのまま読める
+
+### Requirement: SPEC-NORMATIVEPDF-SERIALIZE-004 appendUpdateSection は追記する部分だけを返し、元のバイト列につなげると appendUpdateTo と同じになる
+
+`appendUpdateSection(doc, objects, deleted?, options?)` は、元のバイト列をつながず、後ろに足す部分を `appended` として返し、元のファイルの長さを `originalLength`、追記した相互参照の節の位置を `xrefOffset` として返す（SHALL）。元のバイト列に `appended` をつなげたものは、同じ引数の `appendUpdateTo` が返す `bytes` とバイトごとに同じで、`xrefOffset` も同じである（SHALL）。暗号化文書・空の更新・番号 0 のオブジェクト・同じ番号の重複は、`appendUpdateTo` と同じ例外にする（SHALL）。
+
+#### Scenario: 元のバイト列につなげると appendUpdateTo と同じ
+
+- **WHEN** 相互参照表のファイル・相互参照ストリームのファイル・`%%EOF` の後に改行の無いファイル・ヘッダーの前にバイトがあるファイル（`origin` > 0）のそれぞれに、オブジェクトを 1 つ書き換え 1 つ削除する更新を、`xref` を指定しない場合と `'stream'` の場合で書く
+- **THEN** 元のバイト列に `appended` をつなげたものと `xrefOffset` は、`appendUpdateTo` の `bytes` と `xrefOffset` に一致し、`originalLength` は元のファイルの長さである
+
+#### Scenario: 拒否は appendUpdateTo と同じ
+
+- **WHEN** trailer に `/Encrypt` のある文書と、書くオブジェクトも消すオブジェクトも無い更新を `appendUpdateSection` に渡す
+- **THEN** `appendUpdateTo` と同じ型と文の例外になる
+
+### Requirement: SPEC-NORMATIVEPDF-SERIALIZE-005 appendUpdateSection はファイル全体を読まない
+
+`appendUpdateSection` は `doc.bytes` を参照しない（SHALL）。読み口（`ByteSource`）で開いた文書では、最後の `startxref` の値と最後の 1 バイトを、ファイルの末尾の範囲だけから読む（SHALL）。
+
+#### Scenario: 大きなファイルでも読むのは末尾だけ
+
+- **WHEN** 8 MiB の詰め物のストリームを持つファイルを、`blockSize` が 65,536 の読み口で開き、オブジェクトを 1 つ書き換える更新を `appendUpdateSection` で書く
+- **THEN** 読み口が開いてから書き終えるまでに読んだ量は 1 MiB 未満で、元のバイト列に `appended` をつなげたファイルを開き直すと、書き換えたオブジェクトと元のオブジェクトの両方を解決できる

@@ -118,9 +118,11 @@ export { collectObjects, rewrite, writeFile } from './serialize/file-writer.js';
 export type {
   AppendUpdateInput,
   AppendUpdateResult,
+  AppendUpdateSectionResult,
+  AppendUpdateToOptions,
   DeletedObject,
 } from './serialize/incremental.js';
-export { appendUpdate, appendUpdateTo } from './serialize/incremental.js';
+export { appendUpdate, appendUpdateSection, appendUpdateTo } from './serialize/incremental.js';
 export type { BuiltObjectStream, CompressedPlacement } from './serialize/object-stream-writer.js';
 export { buildObjectStream, partitionForObjectStream } from './serialize/object-stream-writer.js';
 export { ByteWriter, writeIndirectObject, writeObject } from './serialize/object-writer.js';

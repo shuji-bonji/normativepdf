@@ -3,6 +3,34 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.13.0] — 2026-12-20 (proposed)
+
+### Added
+
+- **An incremental update can be written without the original file** (`SPEC-NORMATIVEPDF-SERIALIZE-004`,
+  `005`, `DOC-002`, `FILE-011` modified; OpenSpec change `append-update-section`, #17;
+  shuji-bonji/pdf-agent-stack#74).
+  - `appendUpdateSection(doc, objects, deleted?, options?)` returns `{ appended, originalLength,
+    xrefOffset }`: only the bytes to append after the file (objects, cross-reference section,
+    trailer, `startxref`, `%%EOF`). The original file followed by `appended` is, byte for byte,
+    what `appendUpdateTo` returns for the same arguments, and the same updates are refused
+    (encrypted document, empty update, object number 0, a number given twice).
+  - It never reads `doc.bytes`. §7.5.6 leaves the original contents intact, so an update needs
+    only the file's length, its last `startxref` (the new `/Prev`) and its last byte (whether
+    `%%EOF` ended its line, §7.5.5). For a document opened from a `ByteSource` these are read at
+    the end of the file: appending to a file with an 8 MiB stream reads less than 1 MiB.
+  - `PdfDocumentEditor.open` accepts a `ByteSource`, and `PdfDocumentEditor.appendUpdateSection()`
+    does what `appendUpdate()` does (same refusals, same page-tree settling) and returns the
+    appended part.
+  - Writing the bytes after the file is the caller's job; the library stays free of Node-only
+    APIs. pdf-writer-mcp is the first user (copy the file, append `appended`).
+  - Unchanged: `appendUpdate`, `appendUpdateTo` and `PdfDocumentEditor.appendUpdate` keep their
+    arguments and results, and still read the whole file. `appendUpdate` is now the original
+    followed by the same appended part, so the two paths cannot drift apart.
+  - Read back with pikepdf 10.18.5 (qpdf): a table and a cross-reference-stream file, each with
+    one object replaced through `appendUpdateSection`, resolve the new value and report no
+    cross-reference error.
+
 ## [0.12.0] — 2026-12-10 (proposed)
 
 ### Added

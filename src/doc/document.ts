@@ -34,9 +34,11 @@ import { collectObjects, writeFile } from '../serialize/file-writer.js';
 import type {
   AppendUpdateInput,
   AppendUpdateResult,
+  AppendUpdateSectionResult,
   DeletedObject,
 } from '../serialize/incremental.js';
-import { appendUpdateTo } from '../serialize/incremental.js';
+import { appendUpdateSection, appendUpdateTo } from '../serialize/incremental.js';
+import type { ByteInput } from '../syntax/byte-source.js';
 import type { PageEntry, PageTree } from './page-tree.js';
 import {
   checkPageTree,
@@ -109,7 +111,12 @@ export class PdfDocumentEditor {
     this.opened = opened;
   }
 
-  static async open(bytes: Uint8Array): Promise<PdfDocumentEditor> {
+  /**
+   * Open a file to edit: the whole file, or a source to read it from
+   * (SPEC-NORMATIVEPDF-DOC-002). With a source, `appendUpdateSection` writes
+   * an update without reading the whole file.
+   */
+  static async open(bytes: ByteInput): Promise<PdfDocumentEditor> {
     return new PdfDocumentEditor(await parsePdf(bytes), true);
   }
 
@@ -498,6 +505,31 @@ export class PdfDocumentEditor {
    * happen.
    */
   async appendUpdate(options: Pick<AppendUpdateInput, 'xref'> = {}): Promise<AppendUpdateResult> {
+    await this.#prepareUpdate();
+    return appendUpdateTo(this.base, this.changed(), this.deleted(), {
+      ...options,
+      trailer: this.trailer(),
+    });
+  }
+  /**
+   * Append what changed as an incremental update, returning only the bytes to
+   * add after the file (SPEC-NORMATIVEPDF-DOC-002, SERIALIZE-004). The file
+   * followed by `appended` is what `appendUpdate` returns; the file itself is
+   * not read in full and not changed. Refuses the same updates `appendUpdate`
+   * refuses.
+   */
+  async appendUpdateSection(
+    options: Pick<AppendUpdateInput, 'xref'> = {},
+  ): Promise<AppendUpdateSectionResult> {
+    await this.#prepareUpdate();
+    return appendUpdateSection(this.base, this.changed(), this.deleted(), {
+      ...options,
+      trailer: this.trailer(),
+    });
+  }
+
+  /** The checks and page-tree settling both update entry points share. */
+  async #prepareUpdate(): Promise<void> {
     if (!this.opened) {
       throw new RangeError(
         'an incremental update is a section appended to the file it updates (§7.5.6), and a ' +
@@ -523,10 +555,6 @@ export class PdfDocumentEditor {
     // revisions stay exactly where they are, so nothing that was not read can
     // be lost.
     await this.#settlePageTree();
-    return appendUpdateTo(this.base, this.changed(), this.deleted(), {
-      ...options,
-      trailer: this.trailer(),
-    });
   }
 
   // -------------------------------------------------------------- internals
