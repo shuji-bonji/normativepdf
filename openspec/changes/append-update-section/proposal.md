@@ -1,6 +1,6 @@
 ---
-approved:
-pr:
+approved: 2026-12-20
+pr: 17
 implementation: required
 targets: [serialize, file, doc]
 ---
