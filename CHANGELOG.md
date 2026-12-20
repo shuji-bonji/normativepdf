@@ -3,6 +3,37 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.13.1] — 2026-12-20 (proposed)
+
+### Changed
+
+- **`allocate` and the page-tree check before a save no longer read stream data**
+  (`SPEC-NORMATIVEPDF-DOC-003`, `DOC-004`; OpenSpec change `scan-without-stream-data`, #19;
+  shuji-bonji/pdf-agent-stack#74).
+  - `PdfDocumentEditor.allocate()` collects every referenced object number. Up to 0.13.0 it
+    loaded every object with `getObject`, stream data included, and the cache kept them, so a
+    document opened from a `ByteSource` was read whole. It now reads each uncompressed object up
+    to the end of its value (for a stream, the end of its dictionary, §7.3.8.1), keeps nothing,
+    and returns the same number. Objects inside object streams are read as before.
+  - The page-tree check before `save`, `appendUpdate` and `appendUpdateSection` resolved each
+    page's `/Contents` to see whether it is an empty array (R-7.7.3.3-26), which read the content
+    stream. It now reads only the stream dictionary; objects set in the editor are read from the
+    overlay. The violations it reports are the same.
+  - New: `PdfDocument.getObjectHead` / `resolveHead`, `PdfDocumentEditor.resolveHead`, the type
+    `ObjectHead` (`{ value, isStream }`; for a stream, `value` is its dictionary) and the optional
+    `resolveHead` of `PageTreeReader`. `getObject` is unchanged.
+  - Measured with pdf-writer-mcp (preserveSignatures, a 199 MiB signed file of 2,000 images and a
+    157 MiB signed file with one 150 MiB content stream): set_metadata, add_annotation,
+    add_bookmarks and attach_file peak at 101–108 MiB on both, against about 500 MiB on 0.13.0.
+    stamp_page_numbers, add_watermark and ensure_tagged rewrite the content stream (444–473 MiB on
+    the second file), and ensure_pdfa reads the whole file (456–543 MiB).
+  - Behaviour change: a stream whose body is damaged (a bad `/Length`, no end-of-line after
+    `stream`) no longer makes `allocate` or the update throw `ParseError`; the error appears when
+    that object is read. Over the veraPDF corpus (2,907 files) and pdf20examples, `allocate` plus
+    `appendUpdateSection` gave the same number and the same bytes as 0.13.0 for every file but
+    six, all of them this case (isartor-6-1-7-t01-fail-a, 6-1-7-1-t01-fail-a/-b,
+    6-1-7-1-t03-fail-a, PDF/A-4 6-1-6-1-t01-fail-a, 6-2-2-t04-fail-a).
+
 ## [0.13.0] — 2026-12-20 (proposed)
 
 ### Added

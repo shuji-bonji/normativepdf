@@ -45,7 +45,12 @@ import {
   isByteSource,
   lastIndexOfSequence,
 } from '../syntax/byte-source.js';
-import { ParseError, parseIndirectObject, parseObject } from '../syntax/object-parser.js';
+import {
+  ParseError,
+  parseIndirectObject,
+  parseIndirectObjectHead,
+  parseObject,
+} from '../syntax/object-parser.js';
 import { TokenReader } from '../syntax/token-reader.js';
 import { loadObjectStream, objectFromStream, type ParsedObjectStream } from './object-stream.js';
 import { parseXrefStreamSection } from './xref-stream.js';
@@ -327,6 +332,61 @@ export class PdfDocument {
     return object;
   }
 
+  /**
+   * The value of `objectNumber generationNumber` without the data of a stream
+   * (SPEC-NORMATIVEPDF-DOC-003・004). For a stream, `value` is its dictionary
+   * and `isStream` is true; the dictionary comes before the keyword `stream`
+   * (§7.3.8.1), so the data is never read. Nothing read here is cached.
+   *
+   * Same answers as {@link getObject} for what it returns: free, unknown and
+   * generation-mismatched objects are the null object, an encrypted document
+   * without a decryptor refuses, and strings are decrypted. An object already
+   * cached, or one inside an object stream (§7.5.7), comes from `getObject`.
+   * The stream body is not checked, so a damaged body is not reported here.
+   *
+   * `PdfDocumentEditor` and `checkPageTree` use it; most callers want `getObject`.
+   */
+  async getObjectHead(objectNumber: number, generationNumber = 0): Promise<ObjectHead> {
+    const key = `${objectNumber} ${generationNumber}`;
+    const entry = this.xref.get(objectNumber);
+    if (
+      this.#cache.has(key) ||
+      entry === undefined ||
+      entry.type !== 'in-use' ||
+      entry.generation !== generationNumber
+    ) {
+      return headOf(await this.getObject(objectNumber, generationNumber));
+    }
+    if (
+      this.#decryptor === undefined &&
+      !BOOTSTRAP_DOCS.has(this) &&
+      dictGet(this.trailer, 'Encrypt') !== undefined
+    ) {
+      // the same refusal as getObject (ADR-0008 decision 3)
+      return headOf(await this.getObject(objectNumber, generationNumber));
+    }
+    const cur = new ByteCursor(this.input);
+    cur.seek(this.origin + entry.offset);
+    const head = parseIndirectObjectHead(new TokenReader(cur));
+    if (head.objectNumber !== objectNumber || head.generationNumber !== generationNumber) {
+      throw new ParseError(
+        `cross-reference table points object ${objectNumber} ${generationNumber} at a definition of ` +
+          `${head.objectNumber} ${head.generationNumber} (§7.5.4: entries specify the byte offset of that object)`,
+        this.origin + entry.offset,
+      );
+    }
+    // §7.6.2 and Table 20: a cross-reference stream is not encrypted, its
+    // dictionary included — the same exception DocumentDecryptor.transform makes
+    // for a whole stream.
+    const type = head.object.kind === 'dict' ? dictGet(head.object, 'Type') : undefined;
+    const isXrefStream = head.isStream && type?.kind === 'name' && type.value === 'XRef';
+    const value =
+      this.#decryptor === undefined || isXrefStream
+        ? head.object
+        : this.#decryptor.transform(head.object, objectNumber, generationNumber);
+    return { value, isStream: head.isStream };
+  }
+
   /** Parse an uncompressed in-use object at its recorded offset (synchronous). */
   #parseInUse(
     key: string,
@@ -457,6 +517,13 @@ export class PdfDocument {
     return value.kind === 'ref'
       ? this.getObject(value.objectNumber, value.generationNumber)
       : value;
+  }
+
+  /** {@link resolve} without the data of a stream; see {@link getObjectHead}. */
+  async resolveHead(value: CosObject): Promise<ObjectHead> {
+    return value.kind === 'ref'
+      ? this.getObjectHead(value.objectNumber, value.generationNumber)
+      : headOf(value);
   }
 
   /** The document catalog — trailer Root resolved (Table 15: required, indirect). */
@@ -1017,4 +1084,20 @@ function readIntegerLine(cur: ByteCursor, what: string): number {
     throw new ParseError(`${what} shall be on a line of its own (§7.5.5)`, cur.pos);
   }
   return value;
+}
+
+/**
+ * An indirect object without the data of a stream: the value itself, or, for
+ * a stream, its dictionary (`isStream` true). See `PdfDocument.getObjectHead`.
+ */
+export interface ObjectHead {
+  readonly value: CosObject;
+  readonly isStream: boolean;
+}
+
+/** A resolved value as an {@link ObjectHead}. Not exported from the package. */
+export function headOf(object: CosObject): ObjectHead {
+  return object.kind === 'stream'
+    ? { value: object.dict, isStream: true }
+    : { value: object, isStream: false };
 }

@@ -1,7 +1,8 @@
 /**
  * appendUpdateSection — only the bytes an incremental update appends
  * (change append-update-section; SPEC-NORMATIVEPDF-SERIALIZE-004・005,
- * DOC-002, FILE-011).
+ * DOC-002, FILE-011) and the reads before an update (change
+ * scan-without-stream-data; DOC-003・004).
  *
  * ISO 32000-2 §7.5.6: "changes shall be appended to the end of the file,
  * leaving its original contents intact". The tests compare against
@@ -15,6 +16,7 @@ import {
   appendUpdateTo,
   type ByteSource,
   type DeletedObject,
+  PageTreeError,
   type PdfDocument,
   PdfDocumentEditor,
   parsePdf,
@@ -253,5 +255,62 @@ describe('SPEC-NORMATIVEPDF-FILE-011 the appended-only path leaves the file inta
     expect(appended.length).toBeLessThan(4096);
     expect(bytes.every((b, i) => b === before[i])).toBe(true);
     expect(source.bytesRead).toBeLessThan(MIB);
+  });
+});
+
+describe('SPEC-NORMATIVEPDF-DOC-003 the reference scan of allocate does not read stream data', () => {
+  it('SPEC-NORMATIVEPDF-DOC-003 大きなストリームを持つ文書でも中身を読まずに番号を返す', async () => {
+    const bytes = writeFile(objects(8 * MIB), TRAILER, { version: '1.7' });
+    const source = new RecordingSource(bytes, 65_536);
+    const fromSource = await PdfDocumentEditor.open(source);
+    const allocated = await fromSource.allocate(str('New'));
+    expect(source.bytesRead).toBeLessThan(MIB);
+
+    const fromBytes = await PdfDocumentEditor.open(bytes);
+    expect(await fromBytes.allocate(str('New'))).toEqual(allocated);
+  });
+});
+
+describe('SPEC-NORMATIVEPDF-DOC-004 the page-tree check does not read the data of a /Contents stream', () => {
+  it('SPEC-NORMATIVEPDF-DOC-004 大きな内容ストリームのページを持つ文書を中身を読まずに保存する', async () => {
+    const bytes = writeFile(objects(8 * MIB), TRAILER, { version: '1.7' });
+    const source = new RecordingSource(bytes, 65_536);
+    const fromSource = await PdfDocumentEditor.open(source);
+    fromSource.set(5, str('Updated'));
+    const { appended } = await fromSource.appendUpdateSection();
+    expect(source.bytesRead).toBeLessThan(MIB);
+
+    const fromBytes = await PdfDocumentEditor.open(bytes);
+    fromBytes.set(5, str('Updated'));
+    const expected = await fromBytes.appendUpdateSection();
+    expect(Array.from(appended)).toEqual(Array.from(expected.appended));
+  });
+
+  it('SPEC-NORMATIVEPDF-DOC-004 空の /Contents の配列は今までどおり違反になる', async () => {
+    const { bytes } = buildPdf([
+      obj(1, '<< /Type /Catalog /Pages 2 0 R >>'),
+      obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+      obj(
+        3,
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>',
+      ),
+      obj(4, '[]'),
+      obj(5, '(Brillig)'),
+    ]);
+    for (const input of [bytes, new RecordingSource(bytes, 7)]) {
+      const editor = await PdfDocumentEditor.open(input);
+      editor.set(5, str('Updated'));
+      const error = await errorOf(() => editor.appendUpdateSection());
+      expect(error).toBeInstanceOf(PageTreeError);
+      expect(String((error as PageTreeError).message)).toContain('R-7.7.3.3-26');
+    }
+  });
+
+  it('SPEC-NORMATIVEPDF-DOC-004 重ねた /Contents は重ねた方を見る', async () => {
+    const bytes = writeFile(objects(8 * MIB), TRAILER, { version: '1.7' });
+    const editor = await PdfDocumentEditor.open(new RecordingSource(bytes, 65_536));
+    editor.set(4, { kind: 'array', items: [] });
+    const error = await errorOf(() => editor.appendUpdateSection());
+    expect(error).toBeInstanceOf(PageTreeError);
   });
 });

@@ -181,6 +181,50 @@ export function parseIndirectObject(
   reader: TokenReader,
   options?: ParseObjectOptions,
 ): IndirectObject {
+  const head = parseIndirectObjectHead(reader);
+  if (head.isStream) {
+    if (head.object.kind !== 'dict') {
+      throw new ParseError(
+        'keyword "stream" shall follow a stream dictionary (R-7.3.8.1-4)',
+        head.streamKeywordOffset,
+      );
+    }
+    reader.take(); // keyword stream; buffer now empty -> cursor sits right after it
+    const stream = readStreamBody(reader, head.object, options);
+    expectKeyword(reader, 'endobj');
+    return {
+      objectNumber: head.objectNumber,
+      generationNumber: head.generationNumber,
+      object: stream,
+    };
+  }
+
+  expectKeyword(reader, 'endobj');
+  return {
+    objectNumber: head.objectNumber,
+    generationNumber: head.generationNumber,
+    object: head.object,
+  };
+}
+
+/**
+ * The start of an indirect object definition: `objNum genNum obj` and the
+ * value after it (§7.3.10). For a stream (§7.3.8.1) the value is the stream
+ * dictionary, `isStream` is true and the reader stops in front of the
+ * keyword `stream` — the stream data is not read. Nothing after the value is
+ * checked, so a damaged body or a missing `endobj` is not seen here.
+ */
+export interface IndirectObjectHead {
+  readonly objectNumber: number;
+  readonly generationNumber: number;
+  readonly object: CosObject;
+  readonly isStream: boolean;
+  /** Offset of the keyword `stream` when `isStream`, otherwise -1. */
+  readonly streamKeywordOffset: number;
+}
+
+/** Parse the start of an indirect object definition; see {@link IndirectObjectHead}. */
+export function parseIndirectObjectHead(reader: TokenReader): IndirectObjectHead {
   const numTok = reader.take();
   if (numTok.kind !== 'integer' || numTok.value < 1) {
     throw new ParseError(
@@ -200,24 +244,16 @@ export function parseIndirectObject(
     throw new ParseError('expected keyword "obj" (§7.3.10)', objTok.offset);
   }
 
-  const value = parseObject(reader);
-
+  const object = parseObject(reader);
   const next = reader.peek(0);
-  if (next.kind === 'keyword' && next.value === 'stream') {
-    if (value.kind !== 'dict') {
-      throw new ParseError(
-        'keyword "stream" shall follow a stream dictionary (R-7.3.8.1-4)',
-        next.offset,
-      );
-    }
-    reader.take(); // keyword stream; buffer now empty -> cursor sits right after it
-    const stream = readStreamBody(reader, value, options);
-    expectKeyword(reader, 'endobj');
-    return { objectNumber: numTok.value, generationNumber: genTok.value, object: stream };
-  }
-
-  expectKeyword(reader, 'endobj');
-  return { objectNumber: numTok.value, generationNumber: genTok.value, object: value };
+  const isStream = next.kind === 'keyword' && next.value === 'stream';
+  return {
+    objectNumber: numTok.value,
+    generationNumber: genTok.value,
+    object,
+    isStream,
+    streamKeywordOffset: isStream ? next.offset : -1,
+  };
 }
 
 /**

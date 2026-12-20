@@ -45,6 +45,14 @@ const REQUIRED_INHERITABLE = ['Resources', 'MediaBox'] as const;
 export interface PageTreeReader {
   resolve(value: CosObject): Promise<CosObject>;
   getCatalog(): Promise<CosObject>;
+  /**
+   * `resolve` without the data of a stream (`PdfDocument` and
+   * `PdfDocumentEditor` have it). When present, `checkPageTree` uses it for
+   * `/Contents`, so a content stream is not read (SPEC-NORMATIVEPDF-DOC-004).
+   */
+  resolveHead?(
+    value: CosObject,
+  ): Promise<{ readonly value: CosObject; readonly isStream: boolean }>;
 }
 
 /** One page as the walk found it (§7.7.3), with the ancestor chain that attribute inheritance reads (Table 31). */
@@ -310,7 +318,12 @@ export async function checkPageTree(
 
     const contents = dictGet(page.dict, 'Contents');
     if (contents !== undefined) {
-      const resolved = await reader.resolve(contents);
+      // Only the kind and the length of an array matter here, so a stream's
+      // data is not read when the reader can say so (SPEC-NORMATIVEPDF-DOC-004).
+      const resolved =
+        reader.resolveHead !== undefined
+          ? (await reader.resolveHead(contents)).value
+          : await reader.resolve(contents);
       if (resolved.kind === 'array' && resolved.items.length === 0) {
         add(
           'R-7.7.3.3-26',

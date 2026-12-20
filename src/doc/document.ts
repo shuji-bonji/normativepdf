@@ -28,7 +28,13 @@
 
 import type { CosDict, CosObject, CosRef } from '../cos/types.js';
 import { dictGet } from '../cos/types.js';
-import { PdfDocument, parsePdf, TruncatedHistoryError } from '../file/file-parser.js';
+import {
+  headOf,
+  type ObjectHead,
+  PdfDocument,
+  parsePdf,
+  TruncatedHistoryError,
+} from '../file/file-parser.js';
 import type { WritableObject, WriteFileOptions } from '../serialize/file-writer.js';
 import { collectObjects, writeFile } from '../serialize/file-writer.js';
 import type {
@@ -231,6 +237,26 @@ export class PdfDocumentEditor {
       return value;
     }
     return this.get(value.objectNumber, value.generationNumber);
+  }
+
+  /**
+   * {@link resolve} without the data of a stream (SPEC-NORMATIVEPDF-DOC-004):
+   * for a stream, `value` is its dictionary and `isStream` is true. An object
+   * set or deleted in this session is read from the overlay.
+   */
+  async resolveHead(value: CosObject): Promise<ObjectHead> {
+    if (value.kind !== 'ref') {
+      return headOf(value);
+    }
+    const key = keyOf(value.objectNumber, value.generationNumber);
+    if (this.#deleted.has(key)) {
+      return { value: { kind: 'null' }, isStream: false };
+    }
+    const overlaid = this.#changed.get(key);
+    if (overlaid !== undefined) {
+      return headOf(overlaid.object);
+    }
+    return this.base.getObjectHead(value.objectNumber, value.generationNumber);
   }
 
   /** The document catalog (§7.7.2), reached through `/Root` as Table 15 requires. */
@@ -590,7 +616,9 @@ export class PdfDocumentEditor {
 
   /**
    * Every object number referenced anywhere in the file. This is the one
-   * operation that reads the whole body, which is why it is not done on open.
+   * operation that reads every object, which is why it is not done on open.
+   * It reads each object up to the end of its value — for a stream, up to the
+   * end of the dictionary — and not the stream data (SPEC-NORMATIVEPDF-DOC-003).
    */
   async #scanReferences(): Promise<Set<number>> {
     const found = new Set<number>();
@@ -618,7 +646,9 @@ export class PdfDocumentEditor {
         continue;
       }
       const generation = entry.type === 'in-use' ? entry.generation : 0;
-      visit(await this.base.getObject(objectNumber, generation));
+      // SPEC-NORMATIVEPDF-DOC-003: references are never inside stream data,
+      // so the dictionary of a stream is enough, and nothing read is kept.
+      visit((await this.base.getObjectHead(objectNumber, generation)).value);
     }
     for (const object of this.#changed.values()) {
       visit(object.object);

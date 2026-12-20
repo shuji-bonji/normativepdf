@@ -68,6 +68,7 @@ export type {
 } from './encrypt/standard-handler-writer.js';
 export { deriveEncryptDictValues, encryptBytes } from './encrypt/standard-handler-writer.js';
 export type {
+  ObjectHead,
   ParsePdfOptions,
   XrefChain,
   XrefChainStop,
