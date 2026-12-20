@@ -3,6 +3,31 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.14.0] — 2026-12-21 (proposed)
+
+### Added
+
+- **`inheritedFieldAttribute(reader, node, key)`** reads an interactive form field's inheritable
+  entries by walking `/Parent` upward (`SPEC-NORMATIVEPDF-DOC-005`, `DOC-006`; OpenSpec change
+  `field-inheritance`, #21; shuji-bonji/pdf-verify-mcp#48).
+  - It returns `{ value, holder, stops }`: the value as the nearest dictionary holds it (not
+    resolved, never merged), that dictionary, and where the walk stopped early.
+  - Only the entries the tables mark inheritable are inherited: `FT`, `Ff`, `V` and `DV`
+    (Table 226, exported as `FIELD_INHERITABLE`). Any other key returns the node's own value or
+    nothing, so a field is never handed its parent's `TU` or `AA`.
+  - `Opt` is inherited only when the `FT` read the same way is `Btn`: Table 230 marks it
+    inheritable for check boxes and radio buttons, Table 234 does not for choice fields.
+  - It never throws for what the file contains. An unreadable `/Parent`, a reference met a second
+    time and a chain deeper than 256 (`MAX_FIELD_DEPTH`, the bound number and name trees use)
+    stop the walk and are recorded in `stops` (`unreadable-parent`, `repeated-reference`,
+    `depth-exceeded`). A `/Parent` that resolves to null (an undefined reference, §7.3.10) or to
+    anything that is not a dictionary is no parent and is not recorded.
+  - `reader` is `{ resolve }`, as for `readPageTree`, so a `PdfDocument` or a `PdfDocumentEditor`
+    can be passed.
+- **Not included:** reading the field tree downward from `/AcroForm /Fields` (fully qualified
+  names, telling fields from widgets), and entries inherited from the interactive form dictionary
+  (`DA`, `Q`, `DS`, `RV`; §12.7.4.3 Table 228, not yet read in the original).
+
 ## [0.13.1] — 2026-12-20 (proposed)
 
 ### Changed

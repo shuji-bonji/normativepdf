@@ -36,6 +36,13 @@ export type {
   PageTreeReader,
   PageTreeViolation,
 } from './doc/page-tree.js';
+export type {
+  FieldReader,
+  FieldWalkStop,
+  FieldWalkStopKind,
+  InheritedFieldAttribute,
+} from './doc/field-tree.js';
+export { FIELD_INHERITABLE, inheritedFieldAttribute, MAX_FIELD_DEPTH } from './doc/field-tree.js';
 export {
   checkPageTree,
   countCorrections,
