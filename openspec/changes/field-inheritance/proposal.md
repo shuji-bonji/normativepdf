@@ -1,6 +1,6 @@
 ---
-approved:
-pr:
+approved: 2026-12-21
+pr: 21
 implementation: required
 targets: [doc]
 ---
