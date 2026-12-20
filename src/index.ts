@@ -30,19 +30,19 @@ export { COS_FALSE, COS_NULL, COS_TRUE, dictGet, dictGetRaw } from './cos/types.
 export type { CreateOptions } from './doc/document.js';
 export { PdfDocumentEditor } from './doc/document.js';
 export type {
-  NodeEntry,
-  PageEntry,
-  PageTree,
-  PageTreeReader,
-  PageTreeViolation,
-} from './doc/page-tree.js';
-export type {
   FieldReader,
   FieldWalkStop,
   FieldWalkStopKind,
   InheritedFieldAttribute,
 } from './doc/field-tree.js';
 export { FIELD_INHERITABLE, inheritedFieldAttribute, MAX_FIELD_DEPTH } from './doc/field-tree.js';
+export type {
+  NodeEntry,
+  PageEntry,
+  PageTree,
+  PageTreeReader,
+  PageTreeViolation,
+} from './doc/page-tree.js';
 export {
   checkPageTree,
   countCorrections,
