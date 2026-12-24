@@ -1,6 +1,6 @@
 ---
-approved:
-pr:
+approved: 2026-12-25
+pr: 26
 implementation: required
 targets: [encrypt, serialize, doc]
 ---
