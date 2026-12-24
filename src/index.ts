@@ -183,6 +183,23 @@ export {
   TaggedStream,
 } from './struct/struct-tree.js';
 export type {
+  StructElementKid,
+  StructElementNode,
+  StructKid,
+  StructMarkedContentKid,
+  StructObjectKid,
+  StructTreeAnomaly,
+  StructTreeAnomalyKind,
+  StructTreePageIndex,
+  StructTreeReading,
+} from './struct/struct-tree-reading.js';
+export {
+  indexStructTreePages,
+  readStructTree,
+  STRUCT_TREE_ANOMALY_KINDS,
+  structPageKey,
+} from './struct/struct-tree-reading.js';
+export type {
   KeyTree,
   TreeAnomaly,
   TreeAnomalyKind,

@@ -3,6 +3,50 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.15.0] — 2026-12-24 (proposed)
+
+### Added
+
+- **`readStructTree(reader, structTreeRoot)`** reads an existing structure tree downward
+  (ISO 32000-2 §14.7.2) — the second stage of ADR-0011 (`SPEC-NORMATIVEPDF-STRUCT-017`–`021`;
+  OpenSpec change `struct-tree-reading`, #23; shuji-bonji/pdf-reader-mcp#77).
+  - It returns every structure element in depth-first order (R-14.8.2.5.1-2) as one flat list.
+    Each element carries its position, its reference, its parent's position, its depth, `end`
+    (one past its last descendant), its dictionary, `/S`, its own `/Pg`, and the items of `/K`
+    in the order `/K` holds them.
+  - `/K` items are told apart as Table 355 has them: an integer is an MCID, `/Type /MCR` a
+    marked-content reference, `/Type /OBJR` an object reference, any other dictionary a structure
+    element (a dictionary without `/Type` is one, R-14.7.2-26).
+  - A content item's page is the `/Pg` of the MCR or OBJR when it has one, otherwise the `/Pg` of
+    the element holding it (R-14.7.5.2-19, R-14.7.5.3-4); `pageFrom` says which. **An ancestor's
+    `/Pg` is never applied** — no sentence of §14.7.2, §14.7.5.2 or §14.7.5.3 passes it down. An
+    MCR's `/Stm` is returned as the file holds it.
+  - It never throws for what the file contains. `STRUCT_TREE_ANOMALY_KINDS` lists what it records
+    and reads past: an unreadable reference, a structure element met a second time (a cycle, or
+    an element two parents hold — it is listed once), a branch deeper than 256, a root `/K` item
+    that is not an element, a `/Type` that is not `StructElem`, a missing `/S`, a `/K` item that
+    is neither an integer nor a dictionary, an MCR without an integer `/MCID`, an OBJR without an
+    indirect `/Obj`, a `/Pg` that is not an indirect reference, and marked content with no `/Pg`.
+    Nothing is filled in.
+  - `reader` is `{ resolve }`, as for `readParentTree`, so a `PdfDocument`, a `PdfDocumentEditor`
+    or a document opened by `@normativepdf/recover` can be passed. The walk keeps its own stack.
+- **`indexStructTreePages(tree)`** builds, from a tree already read and without resolving
+  anything, the pages each element's content and its descendants' content are on, and the
+  elements that hold content on each page (`SPEC-NORMATIVEPDF-STRUCT-022`). `structPageKey`
+  gives the key a page is filed under.
+- **Measured** (2026-12-24): over 2,913 corpus files (591 with a structure tree root, 3,553
+  elements) and S1000D Issue 4.2 (202,559 elements, 121,903 integer MCIDs, 473 MCRs, 9,406 OBJRs)
+  nothing is recorded — every shape above occurs zero times, so only the fixtures in
+  `tests/helpers/struct-trees.ts` show the detectors fire. pikepdf 10.19.0 counts the same
+  elements and content items in S1000D Issue 4.2. Reading that tree takes about 0.7 s once the
+  document's objects are loaded (1.6 s on a first read), and about 146 MiB of heap; the page
+  index takes a further 0.09 s.
+- **Not included:** decoding `/Alt`, `/ActualText`, `/Lang` or attributes (the element dictionary
+  is handed back for that), caching, comparing the structure tree with the parent tree or `/P`
+  with the parent the walk came from (verdicts, pdf-verify-mcp's), and reading upward from one
+  page through the parent tree. pdf-reader-mcp, pdf-constraints and pdf-verify-mcp still use
+  their own walks until they move to this one.
+
 ## [0.14.0] — 2026-12-21 (proposed)
 
 ### Added

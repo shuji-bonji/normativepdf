@@ -183,10 +183,14 @@ flowchart LR
       `src/struct/number-tree.ts`・`name-tree.ts`・`parent-tree.ts`（歩き方は `tree-walk.ts` に 1 つ）。
       すでにある木を `/Kids` の形のまま読み、項目を足す・外す。正本は
       `openspec/specs/struct/spec.md`（STRUCT-001〜014）。条文に合わない形は記録して返し、
-      記録が残った木には書かない。2 段目（構造木の読みのモデル）は未着手
+      記録が残った木には書かない。2 段目（構造木の読みのモデル）は下の項目
 - [x] **名前の木の鍵の順の比べ方を渡せる（2026-12-10・0.12.0）** — `readNameTree` などの 4 つの関数が、省略できる
       `options.compareKeys` を受け取る。既定はバイト列の順のまま。`compareNameTreeKeysAsText` は、鍵をテキスト文字列として解いた
       符号位置の順（qpdf・PDFium の並び）。正本は STRUCT-015・016
+- [x] **すでにある構造木を下向きに読む（2026-12-24・0.15.0・[ADR-0011](adr/0011-struct-reading.md) の 2 段目）** —
+      `src/struct/struct-tree-reading.ts` の `readStructTree`・`indexStructTreePages`。構造要素を深さ優先の 1 本の並びで返し、
+      `/K` の項目を Table 355 の 4 つの形に分ける。祖先の `/Pg` は当てず、条文に合わない形は補わずに記録する。
+      正本は STRUCT-017〜022。pdf-reader-mcp・pdf-constraints・pdf-verify-mcp の乗り換えは、各リポジトリの変更
 - [x] **構造木・タグ・MarkInfo（2026-08-14）** — `src/struct/struct-tree.ts`。
       **同じ番号が 3 箇所に出るのを 1 つの出所に畳んだ**: コンテンツストリームの `/MCID`
       （R-14.7.5.2-4）・構造要素の `/K` の整数（R-14.7.2-24）・親ツリー配列の**添字**
