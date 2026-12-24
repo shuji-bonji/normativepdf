@@ -28,6 +28,7 @@
 
 import type { CosDict, CosObject, CosRef } from '../cos/types.js';
 import { dictGet } from '../cos/types.js';
+import type { RandomBytes } from '../encrypt/standard-handler-writer.js';
 import {
   headOf,
   type ObjectHead,
@@ -41,6 +42,7 @@ import type {
   AppendUpdateInput,
   AppendUpdateResult,
   AppendUpdateSectionResult,
+  AppendUpdateToOptions,
   DeletedObject,
 } from '../serialize/incremental.js';
 import { appendUpdateSection, appendUpdateTo } from '../serialize/incremental.js';
@@ -54,6 +56,17 @@ import {
   readPageTree,
   withCount,
 } from './page-tree.js';
+
+/** Options of `PdfDocumentEditor.appendUpdate` and `appendUpdateSection`. */
+export type EditorUpdateOptions = Pick<AppendUpdateInput, 'xref'> & {
+  /**
+   * Source of the initialization vectors for an encrypted document's update
+   * (SPEC-NORMATIVEPDF-DOC-007). Without it an encrypted document is refused,
+   * as before. It has no default: §7.6.3.3 wants random vectors, and DESIGN
+   * §4.1 keeps the library's output independent of randomness it picked itself.
+   */
+  readonly random?: RandomBytes;
+};
 
 /**
  * Overlay key.
@@ -530,12 +543,9 @@ export class PdfDocumentEditor {
    * a section naming none of them is a revision claiming a change that did not
    * happen.
    */
-  async appendUpdate(options: Pick<AppendUpdateInput, 'xref'> = {}): Promise<AppendUpdateResult> {
+  async appendUpdate(options: EditorUpdateOptions = {}): Promise<AppendUpdateResult> {
     await this.#prepareUpdate();
-    return appendUpdateTo(this.base, this.changed(), this.deleted(), {
-      ...options,
-      trailer: this.trailer(),
-    });
+    return appendUpdateTo(this.base, this.changed(), this.deleted(), this.#updateOptions(options));
   }
   /**
    * Append what changed as an incremental update, returning only the bytes to
@@ -544,14 +554,30 @@ export class PdfDocumentEditor {
    * not read in full and not changed. Refuses the same updates `appendUpdate`
    * refuses.
    */
-  async appendUpdateSection(
-    options: Pick<AppendUpdateInput, 'xref'> = {},
-  ): Promise<AppendUpdateSectionResult> {
+  async appendUpdateSection(options: EditorUpdateOptions = {}): Promise<AppendUpdateSectionResult> {
     await this.#prepareUpdate();
-    return appendUpdateSection(this.base, this.changed(), this.deleted(), {
-      ...options,
+    return appendUpdateSection(
+      this.base,
+      this.changed(),
+      this.deleted(),
+      this.#updateOptions(options),
+    );
+  }
+
+  /**
+   * What the two update entry points pass on (SPEC-NORMATIVEPDF-DOC-007).
+   * `random` matters only for an encrypted document, where it yields the
+   * encryptor; elsewhere it is not used, so the bytes do not depend on it.
+   */
+  #updateOptions(options: EditorUpdateOptions): AppendUpdateToOptions {
+    const { random, ...rest } = options;
+    return {
+      ...rest,
       trailer: this.trailer(),
-    });
+      ...(random !== undefined && this.base.encryption !== undefined
+        ? { encryptor: this.base.updateEncryptor(random) }
+        : {}),
+    };
   }
 
   /** The checks and page-tree settling both update entry points share. */

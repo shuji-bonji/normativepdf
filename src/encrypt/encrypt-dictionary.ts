@@ -168,6 +168,7 @@ export function buildDocumentDecryptor(
   // definition of Algorithm 1.
   let streamMethod: CryptMethod;
   let stringMethod: CryptMethod;
+  let embeddedFileMethod: CryptMethod | 'unresolved' | undefined;
   const cryptFilters = new Map<string, CryptMethod>();
   if (v === 4 || v === 5 || v === 6) {
     const cf = dictGet(dict, 'CF');
@@ -181,6 +182,18 @@ export function buildDocumentDecryptor(
     }
     streamMethod = resolveDefaultFilter(dict, 'StmF', cryptFilters);
     stringMethod = resolveDefaultFilter(dict, 'StrF', cryptFilters);
+    // Table 20 EFF: optional; absent means embedded files take StmF (§7.6.6).
+    // Read without refusing: opening a document has never depended on EFF,
+    // and an entry this cannot resolve only matters to a caller that writes.
+    const eff = dictGet(dict, 'EFF');
+    if (eff !== undefined) {
+      embeddedFileMethod =
+        eff.kind !== 'name'
+          ? 'unresolved'
+          : eff.value === 'Identity'
+            ? 'Identity'
+            : (cryptFilters.get(eff.value) ?? 'unresolved');
+    }
   } else {
     streamMethod = 'RC4';
     stringMethod = 'RC4';
@@ -201,6 +214,7 @@ export function buildDocumentDecryptor(
     streamMethod,
     stringMethod,
     cryptFilters,
+    ...(embeddedFileMethod === undefined ? {} : { embeddedFileMethod }),
   };
 
   const handler = StandardSecurityHandler.authenticate(

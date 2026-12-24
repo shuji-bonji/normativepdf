@@ -24,6 +24,7 @@ import {
   aesCbcEncryptNoPad,
   aesDecryptIvPrefixed,
   aesEcbDecryptBlock,
+  aesEncryptIvPrefixed,
 } from './aes.js';
 import { aesGcmDecryptIvPrefixed } from './aes-gcm.js';
 import { md5 } from './md5.js';
@@ -77,6 +78,13 @@ export interface StandardEncryptParams {
   readonly stringMethod: CryptMethod;
   /** Named crypt filters (Table 20 CF resolved to methods) for per-stream /Crypt filters (§7.4.10). */
   readonly cryptFilters: ReadonlyMap<string, CryptMethod>;
+  /**
+   * Crypt method Table 20 EFF selects for embedded file streams, when the
+   * entry is present (§7.6.6: without it they take StmF). `unresolved` when
+   * the entry is not a name CF defines — reading does not use it, so that is
+   * recorded rather than refused.
+   */
+  readonly embeddedFileMethod?: CryptMethod | 'unresolved';
 }
 
 /** What authenticated and what the Perms check observed (facts, not verdicts). */
@@ -288,6 +296,21 @@ export class StandardSecurityHandler {
       );
     }
     return plain;
+  }
+
+  /**
+   * Encrypt `data` as §7.6.3.3 Algorithm 1.A describes — AES-256, CBC,
+   * the 16-byte `iv` first, padding always added (§7.6.3.1) — with the
+   * authenticated file encryption key. The key itself is never handed
+   * out (SPEC-NORMATIVEPDF-ENCRYPT-002); the caller only gets ciphertext.
+   */
+  encryptAesV3(data: Uint8Array, iv: Uint8Array): Uint8Array {
+    if (this.params.revision !== 6) {
+      throw new EncryptionError(
+        `Algorithm 1.A applies to V 5 / R 6 (§7.6.3.1); this document declares R ${this.params.revision}`,
+      );
+    }
+    return aesEncryptIvPrefixed(this.#fileKey, iv, data);
   }
 
   /**

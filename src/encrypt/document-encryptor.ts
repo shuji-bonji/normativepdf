@@ -20,6 +20,7 @@
 
 import type { CosDict, CosObject, CosStream } from '../cos/types.js';
 import { dictGet } from '../cos/types.js';
+import { EncryptionError } from './standard-handler.js';
 import { encryptBytes, type RandomBytes, type WriteMethod } from './standard-handler-writer.js';
 
 /**
@@ -28,10 +29,15 @@ import { encryptBytes, type RandomBytes, type WriteMethod } from './standard-han
  * the exemptions). The inverse of `DocumentDecryptor`.
  */
 export class DocumentEncryptor {
-  readonly #method: WriteMethod;
-  readonly #fileKey: Uint8Array;
-  readonly #random: RandomBytes;
+  /** Turns one string or one stream body into ciphertext. */
+  #cipher: (data: Uint8Array) => Uint8Array;
   readonly #encryptMetadata: boolean;
+  /**
+   * Set for the encryptor of an existing document
+   * (SPEC-NORMATIVEPDF-ENCRYPT-004): streams this class cannot encrypt the
+   * way the document's dictionary says are refused instead of written.
+   */
+  #forUpdate = false;
 
   constructor(
     method: WriteMethod,
@@ -39,10 +45,32 @@ export class DocumentEncryptor {
     encryptMetadata: boolean,
     random: RandomBytes,
   ) {
-    this.#method = method;
-    this.#fileKey = fileKey;
+    this.#cipher = (data) => encryptBytes(method, fileKey, data, random);
     this.#encryptMetadata = encryptMetadata;
-    this.#random = random;
+  }
+
+  /**
+   * The encryptor for objects an incremental update adds to an already
+   * encrypted document. `cipher` encrypts with that document's key, which
+   * stays wherever the caller keeps it — this class never sees it.
+   *
+   * Differences from the whole-file encryptor, all from §7.6.2 / §7.5.8.2:
+   * a cross-reference stream is returned untouched, and a stream that names
+   * a /Crypt filter or an external file is refused (the first would need
+   * the crypt filter its DecodeParms selects, the second shall not be
+   * encrypted at all, and the reading side of this library handles neither
+   * for writing back).
+   */
+  static forUpdate(
+    cipher: (data: Uint8Array) => Uint8Array,
+    encryptMetadata: boolean,
+  ): DocumentEncryptor {
+    const encryptor = new DocumentEncryptor('AESV3', new Uint8Array(0), encryptMetadata, () => {
+      throw new Error('unreachable: the update encryptor uses the cipher it was given');
+    });
+    encryptor.#cipher = cipher;
+    encryptor.#forUpdate = true;
+    return encryptor;
   }
 
   /** Return `object` with every to-be-encrypted string and stream replaced by ciphertext. */
@@ -55,7 +83,7 @@ export class DocumentEncryptor {
       case 'string':
         return {
           kind: 'string',
-          bytes: encryptBytes(this.#method, this.#fileKey, object.bytes, this.#random),
+          bytes: this.#cipher(object.bytes),
           form: object.form,
         };
       case 'array':
@@ -63,15 +91,23 @@ export class DocumentEncryptor {
       case 'dict':
         return this.#walkDict(object);
       case 'stream': {
-        const dict = this.#walkDict(object.dict);
         const type = dictGet(object.dict, 'Type');
+        if (this.#forUpdate) {
+          if (type?.kind === 'name' && type.value === 'XRef') {
+            // §7.5.8.2: a cross-reference stream shall not be encrypted, and
+            // neither shall the strings in its dictionary.
+            return object;
+          }
+          refuseUnsupportedStream(object.dict);
+        }
+        const dict = this.#walkDict(object.dict);
         if (!this.#encryptMetadata && type?.kind === 'name' && type.value === 'Metadata') {
           return { kind: 'stream', dict, raw: object.raw };
         }
         return {
           kind: 'stream',
           dict,
-          raw: encryptBytes(this.#method, this.#fileKey, object.raw, this.#random),
+          raw: this.#cipher(object.raw),
         };
       }
       default:
@@ -92,6 +128,24 @@ export class DocumentEncryptor {
       entries.set(key, this.#walk(value));
     }
     return { kind: 'dict', entries };
+  }
+}
+
+/** Refuse the streams the update encryptor has no rule for (SPEC-NORMATIVEPDF-ENCRYPT-004). */
+function refuseUnsupportedStream(dict: CosDict): void {
+  const filter = dictGet(dict, 'Filter');
+  const names = filter === undefined ? [] : filter.kind === 'array' ? filter.items : [filter];
+  if (names.some((f) => f.kind === 'name' && f.value === 'Crypt')) {
+    throw new EncryptionError(
+      'a stream whose Filter names /Crypt selects its own crypt filter (§7.4.10 Table 14); ' +
+        'encrypting such a stream in an update is not supported',
+    );
+  }
+  if (dictGet(dict, 'F') !== undefined) {
+    throw new EncryptionError(
+      'a stream with an F entry keeps its data in an external file, which shall not be encrypted (§7.6.2); ' +
+        'writing such a stream in an encrypted update is not supported',
+    );
   }
 }
 

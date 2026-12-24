@@ -34,11 +34,13 @@
 
 import type { CosDict, CosObject, CosStream } from '../cos/types.js';
 import { dictGet } from '../cos/types.js';
+import { DocumentEncryptor } from './document-encryptor.js';
 import {
   type CryptMethod,
   EncryptionError,
   type StandardSecurityHandler,
 } from './standard-handler.js';
+import type { RandomBytes } from './standard-handler-writer.js';
 
 /** The encryption facts a document exposes (read-only observations, no verdicts). */
 export interface EncryptionInfo {
@@ -54,6 +56,13 @@ export interface EncryptionInfo {
   readonly stringMethod: CryptMethod;
   /** Table 21 EncryptMetadata. */
   readonly encryptMetadata: boolean;
+  /**
+   * Table 21 P, as the signed 32-bit integer the encryption dictionary
+   * carries. The bits (Table 22) are not interpreted here: which
+   * operations a caller allows is the caller's decision
+   * (SPEC-NORMATIVEPDF-ENCRYPT-001).
+   */
+  readonly p: number;
   /** Which password authenticated ('user' covers the empty password). */
   readonly authenticatedAs: 'user' | 'owner';
   /** R 6 only — whether /Perms agreed with /P and /EncryptMetadata (Algorithm 13, "should"). */
@@ -77,9 +86,51 @@ export class DocumentDecryptor {
       streamMethod: handler.params.streamMethod,
       stringMethod: handler.params.stringMethod,
       encryptMetadata: handler.params.encryptMetadata,
+      p: handler.params.p,
       authenticatedAs: handler.auth.authenticatedAs,
       permsConsistent: handler.auth.permsConsistent,
     };
+  }
+
+  /**
+   * The encryptor for objects an incremental update adds to this document
+   * (SPEC-NORMATIVEPDF-ENCRYPT-002〜004). It encrypts with the document's
+   * own file encryption key, which stays inside the handler.
+   *
+   * Only V 5 / R 6 with AESV3 for both strings and streams is written:
+   * §7.6.3.1 requires Algorithm 1.A for V 5, and it is the one scheme an
+   * independent reader (qpdf) can check end to end. Anything else is
+   * refused, naming the entry that did not fit.
+   */
+  updateEncryptor(random: RandomBytes): DocumentEncryptor {
+    const { v, revision, streamMethod, stringMethod, embeddedFileMethod } = this.#handler.params;
+    const refuse = (entry: string, value: string | number): never => {
+      throw new EncryptionError(
+        `an encrypted update is written only for V 5 / R 6 documents whose StmF and StrF are AESV3 ` +
+          `(§7.6.3.1 Algorithm 1.A); this document has ${entry} ${value}`,
+      );
+    };
+    if (v !== 5) {
+      refuse('V', v);
+    }
+    if (revision !== 6) {
+      refuse('R', revision);
+    }
+    if (streamMethod !== 'AESV3') {
+      refuse('StmF', streamMethod);
+    }
+    if (stringMethod !== 'AESV3') {
+      refuse('StrF', stringMethod);
+    }
+    if (embeddedFileMethod !== undefined && embeddedFileMethod !== 'AESV3') {
+      refuse('EFF', embeddedFileMethod);
+    }
+    const handler = this.#handler;
+    return DocumentEncryptor.forUpdate(
+      // §7.6.3.3: a fresh 16-byte initialization vector for every string and stream.
+      (data) => handler.encryptAesV3(data, random(16)),
+      this.info.encryptMetadata,
+    );
   }
 
   /**

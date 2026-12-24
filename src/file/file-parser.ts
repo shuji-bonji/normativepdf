@@ -34,8 +34,10 @@
 import type { CosDict, CosObject, CosRef } from '../cos/types.js';
 import { COS_NULL, dictGet } from '../cos/types.js';
 import type { DocumentDecryptor, EncryptionInfo } from '../encrypt/document-decryptor.js';
+import type { DocumentEncryptor } from '../encrypt/document-encryptor.js';
 import { buildDocumentDecryptor, type DecryptionOptions } from '../encrypt/encrypt-dictionary.js';
 import { EncryptionError } from '../encrypt/standard-handler.js';
+import type { RandomBytes } from '../encrypt/standard-handler-writer.js';
 import { isWhitespace } from '../syntax/byte-classes.js';
 import { ByteCursor } from '../syntax/byte-cursor.js';
 import {
@@ -261,6 +263,26 @@ export class PdfDocument {
     this.chainStop = chainStop;
     this.#decryptor = decryptor;
     this.encryption = decryptor?.info;
+  }
+
+  /**
+   * The encryptor for objects an incremental update adds to this document
+   * (SPEC-NORMATIVEPDF-ENCRYPT-002). It encrypts with the key the document
+   * was opened with; the key itself is not exposed. `random` supplies every
+   * initialization vector and has no default, so what an update writes is
+   * decided by the caller (DESIGN §4.1).
+   *
+   * Throws {@link EncryptionError} for a document that is not encrypted, and
+   * for encryption this library does not write in an update (ENCRYPT-003).
+   */
+  updateEncryptor(random: RandomBytes): DocumentEncryptor {
+    if (this.#decryptor === undefined) {
+      throw new EncryptionError(
+        'this document is not encrypted (its trailer has no usable Encrypt entry, §7.5.5 Table 15), ' +
+          'so there is nothing to encrypt an update with',
+      );
+    }
+    return this.#decryptor.updateEncryptor(random);
   }
 
   /**

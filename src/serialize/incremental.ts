@@ -31,6 +31,7 @@
 
 import type { CosDict, CosObject } from '../cos/types.js';
 import { dictGetRaw } from '../cos/types.js';
+import type { DocumentEncryptor } from '../encrypt/document-encryptor.js';
 import { EncryptionError } from '../encrypt/standard-handler.js';
 import type { PdfDocument } from '../file/file-parser.js';
 import type { ByteInput, ByteSource } from '../syntax/byte-source.js';
@@ -97,6 +98,16 @@ export interface AppendUpdateInput {
    * file — not just this update — has already used.
    */
   readonly xrefStreamObjectNumber?: number;
+  /**
+   * Encryptor for the objects this update writes
+   * (SPEC-NORMATIVEPDF-SERIALIZE-006). Required when `previousTrailer` has an
+   * `/Encrypt` entry — §7.6.2 makes every string and stream of such a document
+   * ciphertext, the added ones included — and refused when it has none. Take
+   * it from the document being updated (`PdfDocument.updateEncryptor`): one
+   * made for another document encrypts with the wrong key, and nothing here
+   * can tell.
+   */
+  readonly encryptor?: DocumentEncryptor;
 }
 
 /** §7.5.4 — one 20-byte entry. Shared shape with the full-file writer. */
@@ -204,17 +215,40 @@ function writeUpdateSection(
   const origin = input.origin ?? 0;
 
   // §7.6.2: in an encrypted document every string and stream is
-  // encrypted — including the ones an update section adds. This module
-  // writes the supplied objects as plaintext, so appending to a document
-  // whose trailer (carried into the update trailer by §7.5.6) declares
-  // /Encrypt would produce a revision that violates the declaration it
-  // itself repeats. Encrypted writing is ADR-0008's write side, not
-  // implemented; refused by name (decision 3).
-  if (dictGetRaw(previousTrailer, 'Encrypt') !== undefined) {
+  // encrypted — including the ones an update section adds. Without an
+  // encryptor this module writes the supplied objects as plaintext, so
+  // appending to a document whose trailer (carried into the update trailer
+  // by §7.5.6) declares /Encrypt would produce a revision that violates the
+  // declaration it itself repeats. Refused by name (ADR-0008 decision 3);
+  // with an encryptor the objects are encrypted first
+  // (SPEC-NORMATIVEPDF-SERIALIZE-006).
+  const { encryptor } = input;
+  const encryptEntry = dictGetRaw(previousTrailer, 'Encrypt');
+  if (encryptEntry !== undefined && encryptor === undefined) {
     throw new EncryptionError(
       'appending to an encrypted document is not supported (§7.6.2; ADR-0008): the update would add ' +
         'plaintext strings and streams to a document whose trailer declares them encrypted',
     );
+  }
+  if (encryptEntry === undefined && encryptor !== undefined) {
+    throw new EncryptionError(
+      'an encryptor was supplied, but the trailer has no Encrypt entry (§7.5.5 Table 15): the update would add ' +
+        'ciphertext to a document that declares none',
+    );
+  }
+  if (encryptEntry?.kind === 'ref') {
+    // The encryption dictionary is what every revision's /Encrypt names
+    // (§7.6.2: it should be identical in all trailers). Rewriting or freeing
+    // it changes how the whole file is read; that is re-encryption, not an
+    // update.
+    for (const { objectNumber } of [...objects, ...deleted]) {
+      if (objectNumber === encryptEntry.objectNumber) {
+        throw new EncryptionError(
+          `object ${objectNumber} is the encryption dictionary (trailer Encrypt, §7.6.2); ` +
+            'an update shall not rewrite or delete it',
+        );
+      }
+    }
   }
 
   if (objects.length === 0 && deleted.length === 0) {
@@ -253,7 +287,12 @@ function writeUpdateSection(
     }
     // Offsets are measured from the header, not from byte 0 (§7.5.2).
     changed.set(objectNumber, { generation: generationNumber, offset: at() });
-    writeIndirectObject(out, objectNumber, generationNumber, object);
+    writeIndirectObject(
+      out,
+      objectNumber,
+      generationNumber,
+      encryptor === undefined ? object : encryptor.transform(object),
+    );
   }
   for (const { objectNumber, generationNumber } of deleted) {
     if (changed.has(objectNumber)) {
@@ -396,7 +435,7 @@ function assertOriginalIntact(original: Uint8Array, produced: Uint8Array): void 
 }
 
 /** Options shared by `appendUpdateTo` and `appendUpdateSection`. */
-export type AppendUpdateToOptions = Pick<AppendUpdateInput, 'xref'> & {
+export type AppendUpdateToOptions = Pick<AppendUpdateInput, 'xref' | 'encryptor'> & {
   /**
    * Trailer to carry into the appended section, in place of the one that was
    * read. §7.5.6 lets an update's trailer differ from the previous one — that
@@ -494,6 +533,22 @@ function updateInputFor(
   for (const number of doc.xref.keys()) if (number > highest) highest = number;
   for (const o of objects) if (o.objectNumber > highest) highest = o.objectNumber;
   for (const o of deleted ?? []) if (o.objectNumber > highest) highest = o.objectNumber;
+  if (options.encryptor !== undefined && options.trailer !== undefined) {
+    // §7.5.6 carries Encrypt into the appended trailer; a replacement trailer
+    // that names another dictionary would describe ciphertext it cannot open.
+    const before = dictGetRaw(doc.trailer, 'Encrypt');
+    const after = dictGetRaw(options.trailer, 'Encrypt');
+    const same =
+      before?.kind === 'ref' && after?.kind === 'ref'
+        ? before.objectNumber === after.objectNumber &&
+          before.generationNumber === after.generationNumber
+        : before === after;
+    if (!same) {
+      throw new EncryptionError(
+        'the trailer supplied for the update does not carry the Encrypt entry of the document being updated (§7.5.6)',
+      );
+    }
+  }
   return {
     previousXrefOffset: startxref,
     previousTrailer: options.trailer ?? doc.trailer,
@@ -502,6 +557,7 @@ function updateInputFor(
     origin: doc.origin,
     ...(options.xref === undefined ? {} : { xref: options.xref }),
     ...(options.xref === 'stream' ? { xrefStreamObjectNumber: highest + 1 } : {}),
+    ...(options.encryptor === undefined ? {} : { encryptor: options.encryptor }),
   };
 }
 

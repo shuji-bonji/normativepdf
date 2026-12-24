@@ -3,6 +3,47 @@
 All notable changes to `normativepdf` are recorded here. The corpus pass
 rate is the measurement; `corpus.lock.json` is its source of truth.
 
+## [0.16.0] — 2026-12-25 (proposed)
+
+### Added
+
+- **Incremental updates on encrypted documents** (ISO 32000-2 §7.5.6, §7.6.2;
+  `SPEC-NORMATIVEPDF-ENCRYPT-001`–`004`, `SERIALIZE-006`–`007`, `DOC-007`; OpenSpec change
+  `encrypted-append-update`, #25, #26; shuji-bonji/pdf-writer-mcp#95).
+  - `PdfDocument.updateEncryptor(random)` returns a `DocumentEncryptor` that encrypts with the
+    key the document was opened with. The key itself is not exposed. `random` supplies every
+    initialization vector and has no default.
+  - `appendUpdate`, `appendUpdateTo` and `appendUpdateSection` accept `encryptor`; the objects
+    the update writes are encrypted first. The trailer's `Encrypt` is carried unchanged, and a
+    cross-reference stream written by the update is not encrypted (§7.5.8.2).
+  - `PdfDocumentEditor.appendUpdate` and `appendUpdateSection` accept `random` and use it only
+    for an encrypted document.
+  - `PdfDocument.encryption.p` is the `P` entry of the encryption dictionary (§7.6.4.2
+    Table 21), as the signed 32-bit integer the file carries. The bits of Table 22 are not
+    interpreted: which operations to allow is the caller's decision.
+- `StandardEncryptParams.embeddedFileMethod` (Table 20 `EFF`, when present).
+
+### What is written, and what is refused
+
+- Written: `Filter` `Standard`, `V` 5, `R` 6, with `StmF` and `StrF` both AESV3 (Algorithm 1.A).
+  Anything else — `V` 4 and below, AESV4, `Identity` for strings or streams, an `EFF` that is
+  not AESV3 — is refused with an `EncryptionError` naming the entry.
+- Not encrypted, as §7.6.2 excepts them: the `Contents` of a signature dictionary, the metadata
+  stream when `EncryptMetadata` is false, and cross-reference streams.
+- Refused in an update: a stream whose `Filter` names `Crypt`, a stream with an `F` entry
+  (external file), and an update that rewrites or deletes the encryption dictionary.
+- Unchanged: an encrypted document without `encryptor` (or, in the editor, without `random`)
+  is refused exactly as before; `save()` still refuses encrypted documents.
+
+### Measured
+
+- 12 specimens encrypted by pikepdf 10.19.0 and signed by pyHanko 0.38.2 (five `P` values;
+  classic table and cross-reference stream): after an update that rewrites a form field and
+  adds a stream, `qpdf --check` (11.9.0) reports no error, `qpdf --decrypt` recovers the added
+  string and stream, and the signature is still valid for poppler `pdfsig` and
+  pdf-verify-mcp 0.47.1 `verify_signatures`. The added text does not occur in the appended bytes.
+- Not measured: Acrobat. AESV4 updates are not written because no independent reader checks them.
+
 ## [0.15.0] — 2026-12-24 (proposed)
 
 ### Added
